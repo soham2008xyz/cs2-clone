@@ -18,6 +18,9 @@ export class MapBuilder {
   }
 
   private set(x: number, y: number, ch: string): void {
+    if (!Number.isInteger(x) || !Number.isInteger(y)) {
+      throw new Error(`invalid coordinates: ${x},${y}`);
+    }
     if (x < 0 || y < 0 || x >= this.width || y >= this.height) {
       throw new Error(`out of bounds: ${x},${y}`);
     }
