@@ -14,7 +14,11 @@ export class MapBuilder {
     public readonly width: number,
     public readonly height: number,
   ) {
-    this.cells = Array.from({ length: height }, () => new Array(width).fill(CH.WALL));
+    const cells = Object.create(null) as string[][];
+    for (let y = 0; y < height; y++) {
+      cells[y] = new Array(width).fill(CH.WALL);
+    }
+    this.cells = cells;
   }
 
   private set(x: number, y: number, ch: string): void {
