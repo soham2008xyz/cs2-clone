@@ -344,7 +344,8 @@ export class Room {
     let pool = requestedTeam === 'T' || requestedTeam === 'CT' ? onTeam(requestedTeam) : [];
     if (pool.length === 0) pool = onTeam(larger);
     if (pool.length === 0) pool = bots;
-    return pool.find((b) => !b.alive) ?? pool[0] ?? null;
+    if (pool.length === 0) return null;
+    return pool.find((b) => !b.alive) ?? pool[0];
   }
 
   /**
