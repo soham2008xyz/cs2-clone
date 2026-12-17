@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encode, type ServerMsg } from '@cs2d/shared';
-import { CONNECT_TIMEOUT_MS, ConnectTimeoutError, Connection } from '../src/net/connection.js';
+import { CONNECT_TIMEOUT_MS, ConnectTimeoutError, Connection, loadResumeToken, saveResumeToken } from '../src/net/connection.js';
 
 class FakeSocket {
   static OPEN = 1;
@@ -194,5 +194,42 @@ describe('Connection.send / disconnect', () => {
 
   it('disconnect before connect is a no-op', () => {
     expect(() => new Connection().disconnect()).not.toThrow();
+  });
+});
+
+/** Map-backed stand-in for sessionStorage (these tests run in node, not jsdom). */
+function memoryStorage() {
+  const m = new Map<string, string>();
+  return {
+    getItem: vi.fn((k: string) => m.get(k) ?? null),
+    setItem: vi.fn((k: string, v: string) => void m.set(k, v)),
+  };
+}
+
+describe('resume token storage', () => {
+  let store: ReturnType<typeof memoryStorage>;
+  beforeEach(() => {
+    store = memoryStorage();
+    vi.stubGlobal('sessionStorage', store);
+  });
+
+  it('keeps one token per room code, case-insensitively', () => {
+    saveResumeToken('abcd', 't1');
+    saveResumeToken('WXYZ', 't2');
+    expect(loadResumeToken('ABCD')).toBe('t1');
+    expect(loadResumeToken('wxyz')).toBe('t2');
+    expect(loadResumeToken('NONE')).toBeUndefined();
+  });
+
+  it('ignores a missing token and blocked storage', () => {
+    saveResumeToken('ABCD', undefined);
+    expect(loadResumeToken('ABCD')).toBeUndefined();
+    const boom = () => {
+      throw new Error('blocked');
+    };
+    store.getItem.mockImplementation(boom);
+    store.setItem.mockImplementation(boom);
+    expect(loadResumeToken('ABCD')).toBeUndefined();
+    expect(() => saveResumeToken('ABCD', 't')).not.toThrow();
   });
 });

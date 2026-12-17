@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { listMaps, parseClientMsg, type ClientMsg, type TeamId } from '@cs2d/shared';
+import { listMaps, parseClientMsg, type ClientMsg, type JoinMsg, type TeamId } from '@cs2d/shared';
 import { createRoomResponse } from './createRoom.js';
 import { ConnectionLimiter } from './connectionLimits.js';
 import { KeyedRateLimiter } from './rateLimit.js';
@@ -89,7 +89,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
   const clientDist = options.clientDist ?? DEFAULT_CLIENT_DIST;
   const port = options.port ?? Number(env.PORT ?? 8090);
   // CS2D_FAST=1 shrinks round timings for integration tests
-  const fastTimings = env.CS2D_FAST === '1' ? { freeze: 1, round: 20, bomb: 4, plant: 0.5, defuse: 1, defuseKit: 0.5, roundEnd: 1 } : {};
+  const fastTimings = env.CS2D_FAST === '1' ? { freeze: 1, round: 20, bomb: 4, plant: 0.5, defuse: 1, defuseKit: 0.5, roundEnd: 1, reconnectGrace: 1 } : {};
 
   const limits = loadLimitsConfig(env);
 
@@ -176,17 +176,30 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
           }, limits.joinTimeoutMs)
         : undefined;
 
+    /** A valid `rt` reclaims a held slot; otherwise this is a fresh player (if there is room). */
+    const join = (msg: JoinMsg): void => {
+      const resumed = msg.rt ? room.resumePlayer(ws, msg.rt) : null;
+      if (resumed) {
+        playerId = resumed.id;
+        playerTeam = resumed.team;
+        clearTimeout(joinTimer);
+        console.log(`[room ${meta.code}] ${resumed.name} resumed as ${resumed.team} (#${resumed.id})`);
+        return;
+      }
+      if (!room.hasHumanSlot) {
+        ws.close(4003, 'room full');
+        return;
+      }
+      const p = room.addHuman(ws, msg.name, msg.team); // takes a bot's slot when only bots fill the room
+      playerId = p.id;
+      playerTeam = p.team;
+      clearTimeout(joinTimer);
+      console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);
+    };
+
     const dispatch = (msg: ClientMsg): void => {
       if (msg.t === 'join' && playerId === null) {
-        if (!room.hasHumanSlot) {
-          ws.close(4003, 'room full');
-          return;
-        }
-        const p = room.addHuman(ws, msg.name, msg.team); // takes a bot's slot when only bots fill the room
-        playerId = p.id;
-        playerTeam = p.team;
-        clearTimeout(joinTimer);
-        console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);
+        join(msg);
       } else if (playerId === null) {
         return; // must join before anything else
       } else if (msg.t === 'i') {
@@ -228,11 +241,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     ws.on('close', () => {
       clearTimeout(joinTimer);
       if (playerId !== null) {
-        const departedTeam = room.removePlayer(playerId);
-        console.log(`[room ${meta.code}] #${playerId} left, ${room.players.size} online`);
-        if (meta.backfillBots && departedTeam && room.phase !== 'waiting') {
-          if (!room.isFull) room.addBot(departedTeam, meta.botDifficulty);
-        }
+        // mid-match the slot is held for a resume; bot backfill runs when it expires (RoomManager)
+        room.disconnectPlayer(playerId, ws);
+        console.log(`[room ${meta.code}] #${playerId} disconnected, ${room.players.size} in room`);
       }
     });
   });

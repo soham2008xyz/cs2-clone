@@ -27,7 +27,7 @@ import { sfx } from '../audio/sfx.js';
 import { toggleMute, unlockAudio } from '../audio/synth.js';
 import { appendChatLine, initChat } from '../chat.js';
 import { closeMessage } from '../net/closeReasons.js';
-import { ConnectTimeoutError, Connection, serverUrl } from '../net/connection.js';
+import { ConnectTimeoutError, Connection, loadResumeToken, saveResumeToken, serverUrl } from '../net/connection.js';
 import { joinMessage, MAX_RECONNECT_ATTEMPTS, reconnectDelay, shouldReconnect } from '../net/reconnect.js';
 import { Predictor } from '../net/prediction.js';
 import { SnapshotBuffer, type RemoteState } from '../net/interpolation.js';
@@ -230,6 +230,7 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('Hud');
 
     this.conn.onWelcome = (msg) => {
+      saveResumeToken(session.roomCode, msg.rt); // before any restart, so the rebuilt scene reclaims this slot
       if (msg.map !== session.map) {
         // joined a room running a different map than the menu assumed:
         // fix the session and rebuild the whole game against the right map
@@ -301,7 +302,7 @@ export class GameScene extends Phaser.Scene {
       .connect(serverUrl(session.roomCode))
       .then(() => {
         if (this.ending) return;
-        this.conn.send(joinMessage(session));
+        this.conn.send(joinMessage(session, loadResumeToken(session.roomCode)));
         // the room keeps its bots across our drop; asking again would add more
         if (first && session.botsRequested) this.conn.send({ t: 'bots', ...session.botsRequested });
         this.pingTimer = this.time.addEvent({
