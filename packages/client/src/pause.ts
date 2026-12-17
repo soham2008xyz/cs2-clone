@@ -11,13 +11,24 @@ let handlers: PauseHandlers | null = null; // null while no match owns the panel
 let open = false;
 let listenerAttached = false;
 
-const panel = (): HTMLElement | null => document.getElementById('pause');
+function panel(): HTMLDialogElement | null {
+  const el = document.getElementById('pause');
+  return el instanceof HTMLDialogElement ? el : null;
+}
+
+// Non-modal show(): a modal dialog would let the browser close it on Esc
+// (via `cancel`) and fight the keydown toggle below.
+function showPanel(next: boolean): void {
+  const el = panel();
+  if (!el) return;
+  if (next) el.show();
+  else if (el.open) el.close();
+}
 
 function setOpen(next: boolean): void {
   if (open === next) return;
   open = next;
-  const el = panel();
-  if (el) el.hidden = !next;
+  showPanel(next);
   if (next) handlers?.onOpen();
   else handlers?.onClose();
 }
@@ -31,8 +42,7 @@ function isTextField(target: EventTarget | null): boolean {
 export function initPause(next: PauseHandlers): void {
   handlers = next;
   open = false;
-  const el = panel();
-  if (el) el.hidden = true;
+  showPanel(false);
   const resume = document.getElementById('pause-resume');
   if (resume) {
     resume.onclick = () => {
@@ -65,6 +75,5 @@ export function isPauseOpen(): boolean {
 export function teardownPause(): void {
   open = false;
   handlers = null;
-  const el = panel();
-  if (el) el.hidden = true;
+  showPanel(false);
 }

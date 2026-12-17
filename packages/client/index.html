@@ -191,14 +191,20 @@
         position: fixed;
         inset: 0;
         z-index: 60;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        width: auto;
+        height: auto;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        padding: 0;
+        border: none;
         background: #00000099;
         color: #eee;
       }
-      #pause[hidden] {
-        display: none;
+      #pause[open] {
+        display: flex;
+        align-items: center;
+        justify-content: center;
       }
       #pause-panel {
         width: 240px;
@@ -298,14 +304,14 @@
     <div id="chat-log"></div>
     <label for="chat-input" class="visually-hidden">Chat message</label>
     <input type="text" id="chat-input" maxlength="240" placeholder="Press Enter to chat, Esc to cancel" />
-    <div id="pause" hidden>
-      <div id="pause-panel" role="dialog" aria-labelledby="pause-title">
+    <dialog id="pause" aria-labelledby="pause-title">
+      <div id="pause-panel">
         <h2 id="pause-title">PAUSED</h2>
         <button type="button" id="pause-resume">Resume</button>
         <button type="button" id="pause-leave" class="secondary">Leave match</button>
         <p>The match keeps running. Esc to resume.</p>
       </div>
-    </div>
+    </dialog>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
