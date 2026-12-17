@@ -84,6 +84,7 @@ import {
 import { BotController, type BotDifficulty } from './bots/bot.js';
 import { LagCompensator } from './lagcomp.js';
 import { VisibilityMemory, type Sighting } from './visibility.js';
+import { FixedStepLoop, systemClock, type TickClock } from './tickLoop.js';
 
 const SNAPSHOT_EVERY = Math.round(TICK_RATE / SNAPSHOT_RATE);
 /** Inputs kept per player; sized to hold a full client catch-up burst (250 ms of frames). */
@@ -264,7 +265,7 @@ export class Room {
   private nextBotName = 1;
 
   private nextId = 1;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly loop: FixedStepLoop;
   private readonly rng = mulberry32(0xc0ffee);
   private readonly lagComp = new LagCompensator();
   private events: Array<{ ev: GameEvent; to?: number; src?: number }> = [];
@@ -272,25 +273,19 @@ export class Room {
 
   readonly times: RoomTimings;
 
-  constructor(mapName: string, timings: Partial<RoomTimings> = {}) {
+  constructor(mapName: string, timings: Partial<RoomTimings> = {}, clock: TickClock = systemClock) {
     this.map = getMap(mapName);
     this.times = { ...DEFAULT_TIMINGS, ...timings };
+    this.loop = new FixedStepLoop(() => this.step(), clock);
   }
 
+  /** Runs `step()` at TICK_RATE on a fixed timestep (see tickLoop.ts). Idempotent. */
   start(): void {
-    if (this.timer) return;
-    this.timer = setInterval(() => {
-      try {
-        this.step();
-      } catch (err) {
-        console.error('[room] tick failed:', err); // one bad tick must not kill every room
-      }
-    }, 1000 / TICK_RATE);
+    this.loop.start();
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    this.loop.stop();
   }
 
   // ── players ───────────────────────────────────────────────────────────────
