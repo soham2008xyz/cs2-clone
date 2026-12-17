@@ -10,6 +10,10 @@ describe('closeMessage', () => {
     expect(closeMessage(4003, 'room full')).toBe('room full');
   });
 
+  it('maps 4009 to an idle kick message', () => {
+    expect(closeMessage(4009, 'afk')).toBe('kicked for being idle');
+  });
+
   it('treats an abnormal close (1006) as a plain disconnect', () => {
     expect(closeMessage(1006, '')).toBe('disconnected from server');
   });

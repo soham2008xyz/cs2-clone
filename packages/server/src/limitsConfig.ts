@@ -11,6 +11,7 @@ export interface LimitsConfig {
   maxConnsPerIp: number; // open websockets per address (0 = no cap)
   sendBufferBytes: number; // skip snapshots while a socket's send queue is over this (0 = off)
   sendBufferKickMs: number; // terminate a socket that stays over sendBufferBytes this long (0 = never)
+  afkRounds: number; // full live rounds with no input change before a human is kicked (0 = off)
 }
 
 /**
@@ -29,5 +30,6 @@ export function loadLimitsConfig(env: Record<string, string | undefined>): Limit
     maxConnsPerIp: envInt(env, 'CS2D_MAX_CONNS_PER_IP', 8),
     sendBufferBytes: envInt(env, 'CS2D_SEND_BUFFER_BYTES', 256 * 1024),
     sendBufferKickMs: envInt(env, 'CS2D_SEND_BUFFER_KICK_MS', 5000),
+    afkRounds: envInt(env, 'CS2D_AFK_ROUNDS', 2),
   };
 }

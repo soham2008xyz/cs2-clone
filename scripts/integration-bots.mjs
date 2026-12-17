@@ -47,7 +47,7 @@ async function main() {
   // run tsx's CLI with this same node binary (not via npx or PATH): no wrapper
   // cold-start, and kill() reaches the node process that actually holds the port
   server = spawn(process.execPath, [TSX_CLI, 'packages/server/src/index.ts'], {
-    env: { ...process.env, PORT: String(PORT), CS2D_FAST: '1' },
+    env: { ...process.env, PORT: String(PORT), CS2D_FAST: '1', CS2D_AFK_ROUNDS: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const srvTail = [];

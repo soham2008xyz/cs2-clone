@@ -107,8 +107,9 @@ The server caps what one client can use. Each cap has an env override:
 | Time to send `join` after connecting, in ms (closes with code `4008`) | 10000 | `CS2D_JOIN_TIMEOUT_MS` |
 | Send queue size in bytes above which snapshots are skipped | 262144 | `CS2D_SEND_BUFFER_BYTES` |
 | Time over that queue size before the socket is dropped, in ms | 5000 | `CS2D_SEND_BUFFER_KICK_MS` |
+| Live rounds a player may stay alive with no input change before being kicked (closes with code `4009`) | 2 | `CS2D_AFK_ROUNDS` |
 
-Setting any of the last five to 0 turns it off.
+Setting any of the last six to 0 turns it off.
 
 `x-forwarded-for` is read only when `CS2D_TRUSTED_PROXY_HOPS` is above 0. It defaults to 1 on Render (which sets `RENDER`) and 0 elsewhere.
 
