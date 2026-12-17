@@ -238,6 +238,39 @@ describe('WebSocket', () => {
     expect((await c.closed).code).toBe(4003);
   });
 
+  it('seats a joining human in place of a bot when bots fill the room (#129)', async () => {
+    const code = await createRoom();
+    const { room } = server.manager.get(code)!;
+    room.addPlayer(null, 'A', 'T');
+    room.fillBots(5);
+    const c = connect(code);
+    await c.opened;
+    c.send({ t: 'join', name: 'B' });
+    await c.next('welcome');
+    expect(room.players.size).toBe(MAX_PLAYERS_PER_ROOM);
+    expect([...room.players.values()].some((p) => p.ws !== null && p.name === 'B')).toBe(true);
+  });
+
+  it('lets a dropped human back into a full backfill room (#129)', async () => {
+    const code = await createRoom({ map: 'testarena', backfillBots: true });
+    const { room } = server.manager.get(code)!;
+    const first = connect(code);
+    await first.opened;
+    first.send({ t: 'join', name: 'Ann', team: 'T' });
+    await first.next('welcome');
+    room.fillBots(5);
+    vi.spyOn(room, 'phase', 'get').mockReturnValue('live');
+    first.ws.close();
+    await first.closed;
+    await vi.waitFor(() => expect(room.players.size).toBe(MAX_PLAYERS_PER_ROOM)); // backfill took the slot
+    const again = connect(code);
+    await again.opened;
+    again.send({ t: 'join', name: 'Ann', team: 'T' });
+    await again.next('welcome');
+    expect(room.players.size).toBe(MAX_PLAYERS_PER_ROOM);
+    expect([...room.players.values()].find((p) => p.ws !== null)?.team).toBe('T');
+  });
+
   it('ignores everything but join until the client has joined', async () => {
     const code = await createRoom();
     const c = connect(code);

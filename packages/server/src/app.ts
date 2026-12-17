@@ -151,11 +151,11 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
 
     const dispatch = (msg: ClientMsg): void => {
       if (msg.t === 'join' && playerId === null) {
-        if (room.isFull) {
+        if (!room.hasHumanSlot) {
           ws.close(4003, 'room full');
           return;
         }
-        const p = room.addPlayer(ws, msg.name, msg.team);
+        const p = room.addHuman(ws, msg.name, msg.team); // takes a bot's slot when only bots fill the room
         playerId = p.id;
         playerTeam = p.team;
         console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);

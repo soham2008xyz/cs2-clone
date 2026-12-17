@@ -73,7 +73,7 @@ export class RoomManager {
   list(): RoomListing[] {
     return [...this.rooms.values()]
       .filter(({ room }) => room.players.size > 0)
-      .map(({ room, meta }) => ({ code: meta.code, map: meta.map, players: room.players.size, phase: room.phase, full: room.isFull }));
+      .map(({ room, meta }) => ({ code: meta.code, map: meta.map, players: room.players.size, phase: room.phase, full: !room.hasHumanSlot }));
   }
 
   /**
