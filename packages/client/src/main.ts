@@ -9,6 +9,7 @@ import { initAnalytics, resolveMeasurementId, trackMatchLeave } from './analytic
 let game: Phaser.Game | null = null;
 
 function startGame(): void {
+  if (game) return; // one game at a time: a second call would leak a Phaser instance (#133)
   document.getElementById('menu')!.style.display = 'none';
   document.getElementById('game')!.style.display = 'block';
 
