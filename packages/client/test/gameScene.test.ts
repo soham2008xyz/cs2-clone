@@ -26,6 +26,7 @@ vi.mock('../src/audio/sfx.js', () => ({ sfx: vi.fn() }));
 vi.mock('../src/audio/synth.js', () => ({ toggleMute: vi.fn(), unlockAudio: vi.fn() }));
 vi.mock('../src/render/mapRender.js', () => ({ renderMap: vi.fn() }));
 vi.mock('../src/chat.js', () => ({ appendChatLine: vi.fn(), initChat: vi.fn() }));
+vi.mock('../src/pause.js', () => ({ initPause: vi.fn(), teardownPause: vi.fn() }));
 vi.mock('../src/scenes/BootScene.js', () => ({ playerTexture: (_s: unknown, team: TeamId) => `player_${team}` }));
 
 const { GameScene } = await import('../src/scenes/GameScene.js');

@@ -122,6 +122,7 @@ The server caps what one client can use. Each cap has an env override:
 | Space | Cycle spectate target after death |
 | [ / ] | Join T / CT (lobby only, before the match starts) |
 | Enter | Chat |
+| Esc | Pause panel: resume or leave the match |
 
 Buy extras: **Kevlar** ($650) absorbs damage, **Helmet** ($350, requires
 kevlar) makes that armor absorb 15% more, and CTs can buy a **Defuse Kit**

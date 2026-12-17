@@ -27,16 +27,26 @@ import { sfx } from '../audio/sfx.js';
 import { toggleMute, unlockAudio } from '../audio/synth.js';
 import { appendChatLine, initChat } from '../chat.js';
 import { closeMessage } from '../net/closeReasons.js';
-import { Connection, serverUrl } from '../net/connection.js';
+import { ConnectTimeoutError, Connection, serverUrl } from '../net/connection.js';
+import { joinMessage, MAX_RECONNECT_ATTEMPTS, reconnectDelay, shouldReconnect } from '../net/reconnect.js';
 import { Predictor } from '../net/prediction.js';
 import { SnapshotBuffer, type RemoteState } from '../net/interpolation.js';
 import { renderMap } from '../render/mapRender.js';
 import { VisionCache } from '../render/visionCache.js';
 import { session } from '../session.js';
-import { trackMatchEnd, trackMatchStart } from '../analytics.js';
+import { trackMatchEnd, trackMatchLeave, trackMatchStart } from '../analytics.js';
+import { initPause, teardownPause } from '../pause.js';
 
 /** How long the disconnect message stays up before the player returns to the menu. */
 const SESSION_END_DELAY_MS = 3000;
+/** Close code the browser reports when a socket drops without a close frame. */
+const ABNORMAL_CLOSE = 1006;
+
+/** Puts the room code back in the menu's join field so a manual rejoin is one click. */
+function prefillJoinCode(code: string): void {
+  const field = typeof document === 'undefined' ? null : document.getElementById('menu-join-code');
+  if (field && 'value' in field) field.value = code;
+}
 
 interface Entity {
   sprite: Phaser.GameObjects.Sprite;
@@ -100,6 +110,10 @@ export class GameScene extends Phaser.Scene {
   private spectateTarget = -1;
   private chatOpen = false;
   private ending = false;
+  private paused = false;
+  /** Retries used since the last welcome; see net/reconnect.ts. */
+  private reconnectAttempt = 0;
+  private reconnectTimer?: Phaser.Time.TimerEvent;
   private buyOpen = false;
   /** Set when the buy menu closes under a held click, so that click never turns into a shot. */
   private attackLatched = false;
@@ -116,6 +130,8 @@ export class GameScene extends Phaser.Scene {
     (window as unknown as { __scene: GameScene }).__scene = this; // debug/testing handle
     this.buyOpen = false; // scene instances are reused on restart
     this.attackLatched = false;
+    this.paused = false;
+    this.reconnectAttempt = 0;
     this.map = getMap(session.map);
     this.predictor = new Predictor(this.map);
     renderMap(this, this.map);
@@ -155,7 +171,7 @@ export class GameScene extends Phaser.Scene {
     // discrete hotkeys must not fire while the chat input has focus
     const hotkey = (key: string, fn: () => void): void => {
       keyboard.on(`keydown-${key}`, () => {
-        if (!this.chatOpen) fn();
+        if (!this.chatOpen && !this.paused) fn();
       });
     };
     hotkey('ONE', () => (this.pendingSlot = 1));
@@ -177,8 +193,21 @@ export class GameScene extends Phaser.Scene {
       this.game.events.off('chat:toggle', this.onChatToggle, this);
       this.game.events.off('buy:toggle', this.onBuyToggle, this);
       this.pingTimer?.destroy();
+      this.reconnectTimer?.remove(false);
+      teardownPause();
     });
 
+    initPause({
+      onLeave: () => {
+        this.leaveMatch();
+      },
+      onOpen: () => {
+        this.paused = true;
+      },
+      onClose: () => {
+        this.onPauseClose();
+      },
+    });
     initChat(
       (text) => this.game.events.emit('chat:send', text),
       (open) => this.game.events.emit('chat:toggle', open),
@@ -210,6 +239,7 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       this.myId = msg.id;
+      this.reconnectAttempt = 0; // admitted again: a later drop gets the full retry budget
       this.statusText.setVisible(false);
       if (session.entry) {
         // only now is the player admitted and the map authoritative; report each menu entry once
@@ -252,7 +282,9 @@ export class GameScene extends Phaser.Scene {
       }
       for (const ev of msg.ev ?? []) this.handleEvent(ev);
     };
-    this.conn.onClose = (code, reason) => this.endSession(closeMessage(code, reason));
+    this.conn.onClose = (code, reason) => {
+      this.onConnectionLost(code, reason);
+    };
     this.conn.onChat = (msg) => {
       appendChatLine(msg.from, msg.text, teamChatColor(msg.team));
     };
@@ -260,26 +292,82 @@ export class GameScene extends Phaser.Scene {
       this.game.events.emit('hud:ping', Math.round(performance.now() - msg.t0));
     };
 
+    this.openConnection(true);
+  }
+
+  /** Connects to the session's room and joins; `first` is false for a retry after a drop. */
+  private openConnection(first: boolean): void {
     this.conn
       .connect(serverUrl(session.roomCode))
       .then(() => {
-        this.conn.send({ t: 'join', name: session.name, team: session.team });
-        if (session.botsRequested) this.conn.send({ t: 'bots', ...session.botsRequested });
+        if (this.ending) return;
+        this.conn.send(joinMessage(session));
+        // the room keeps its bots across our drop; asking again would add more
+        if (first && session.botsRequested) this.conn.send({ t: 'bots', ...session.botsRequested });
         this.pingTimer = this.time.addEvent({
           delay: 2000,
           loop: true,
           callback: () => this.conn.send({ t: 'ping', t0: performance.now() }),
         });
       })
-      .catch(() => {
-        this.endSession('cannot reach server — start it with: npm run dev:server');
+      .catch((err: unknown) => {
+        if (!first) {
+          this.onConnectionLost(ABNORMAL_CLOSE, '');
+          return;
+        }
+        this.endSession(
+          err instanceof ConnectTimeoutError
+            ? 'server did not answer — check your connection and try again'
+            : 'cannot reach server — start it with: npm run dev:server',
+        );
       });
+  }
+
+  /** Socket closed (or a rejoin failed): retry the same room with backoff unless the close was final. */
+  private onConnectionLost(code: number, reason: string): void {
+    this.pingTimer?.destroy();
+    if (this.ending) return;
+    const retryable = shouldReconnect(code);
+    const delay = retryable ? reconnectDelay(this.reconnectAttempt) : null;
+    if (delay === null) {
+      if (retryable) prefillJoinCode(session.roomCode); // out of retries: make a manual rejoin one click
+      this.endSession(closeMessage(code, reason));
+      return;
+    }
+    this.reconnectTimer?.remove(false); // never two retries in flight
+    this.reconnectAttempt++;
+    // the server hands out a fresh player on rejoin: start prediction over
+    this.predictor = new Predictor(this.map);
+    this.spawned = false;
+    this.statusText.setText(`Reconnecting… (${this.reconnectAttempt}/${MAX_RECONNECT_ATTEMPTS})`).setVisible(true);
+    this.reconnectTimer = this.time.delayedCall(delay, () => {
+      this.openConnection(false);
+    });
+  }
+
+  /** Esc → Leave match: close the socket on purpose and go straight back to the menu. */
+  private leaveMatch(): void {
+    if (this.ending) return;
+    this.ending = true;
+    this.reconnectTimer?.remove(false);
+    this.pingTimer?.destroy();
+    teardownPause();
+    this.conn.disconnect();
+    trackMatchLeave('quit');
+    this.game.events.emit('session:end');
+  }
+
+  private onPauseClose(): void {
+    this.paused = false;
+    // a click held while closing the panel must not turn into a shot
+    if (this.input.activePointer.isDown) this.attackLatched = true;
   }
 
   /** Shows why the session ended, then hands the player back to the menu (once). */
   private endSession(message: string): void {
     if (this.ending) return;
     this.ending = true;
+    teardownPause();
     this.statusText.setText(message).setVisible(true);
     this.pingTimer?.destroy();
     this.time.delayedCall(SESSION_END_DELAY_MS, () => this.game.events.emit('session:end', message));
@@ -541,7 +629,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Buttons currently held (nothing while typing in chat, no attack while buying). */
   private pollButtons(): number {
-    if (this.chatOpen) return 0;
+    if (this.chatOpen || this.paused) return 0;
     // clicks belong to the buy menu while it is open; a click held across its close stays muted
     if (!this.input.activePointer.isDown) this.attackLatched = false;
     const attack = this.input.activePointer.isDown && !this.buyOpen && !this.attackLatched;
