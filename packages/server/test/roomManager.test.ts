@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
-import { RoomCapError, RoomManager } from '../src/roomManager.js';
+import { IdleRoomCapError, RoomCapError, RoomManager } from '../src/roomManager.js';
 
 describe('RoomManager', () => {
   const manager = new RoomManager();
@@ -109,5 +109,102 @@ describe('RoomManager', () => {
     room.addPlayer(null, 'A');
     room.fillBots(5);
     expect(manager.list().find((r) => r.code === meta.code)).toMatchObject({ players: 10, full: false });
+  });
+
+  describe('per-IP idle room cap and short grace', () => {
+    const humanWs = () => ({ send: () => {} }) as unknown as WebSocket;
+    let t = 1_000_000;
+    const managers: RoomManager[] = [];
+    const make = (opts: { maxIdleRoomsPerIp?: number; emptyRoomGraceMs?: number } = {}) => {
+      const m = new RoomManager(Infinity, undefined, { maxIdleRoomsPerIp: 3, emptyRoomGraceMs: 20_000, now: () => t, ...opts });
+      managers.push(m);
+      return m;
+    };
+    afterEach(() => {
+      for (const m of managers) for (const code of m.codes()) m.get(code)?.room.stop();
+      managers.length = 0;
+      t = 1_000_000;
+    });
+
+    it('refuses room N+1 from one IP while the first N have never had a human', () => {
+      const m = make();
+      for (let i = 0; i < 3; i++) m.create('testarena', false, {}, 'normal', '1.1.1.1');
+      expect(() => m.create('testarena', false, {}, 'normal', '1.1.1.1')).toThrow(IdleRoomCapError);
+      expect(m.size).toBe(3);
+    });
+
+    it('does not count rooms made by other IPs', () => {
+      const m = make();
+      for (let i = 0; i < 3; i++) m.create('testarena', false, {}, 'normal', '1.1.1.1');
+      expect(() => m.create('testarena', false, {}, 'normal', '2.2.2.2')).not.toThrow();
+    });
+
+    it('stops counting a room once a human has joined it, even after they leave', () => {
+      const m = make();
+      const first = m.create('testarena', false, {}, 'normal', '1.1.1.1');
+      m.create('testarena', false, {}, 'normal', '1.1.1.1');
+      m.create('testarena', false, {}, 'normal', '1.1.1.1');
+      const { room } = m.get(first.code)!;
+      const p = room.addPlayer(humanWs(), 'Human', 'T');
+      room.removePlayer(p.id);
+      expect(() => m.create('testarena', false, {}, 'normal', '1.1.1.1')).not.toThrow();
+    });
+
+    it('does not count a room that only has bots', () => {
+      const m = make({ maxIdleRoomsPerIp: 1 });
+      const meta = m.create('testarena', false, {}, 'normal', '1.1.1.1');
+      m.get(meta.code)!.room.addPlayer(null, 'Bot', 'T');
+      expect(() => m.create('testarena', false, {}, 'normal', '1.1.1.1')).toThrow(IdleRoomCapError);
+    });
+
+    it('frees the slot once a never-joined room is reaped, and reports when that will be', () => {
+      const m = make({ maxIdleRoomsPerIp: 1 });
+      m.create('testarena', false, {}, 'normal', '1.1.1.1');
+      t += 5_000;
+      try {
+        m.create('testarena', false, {}, 'normal', '1.1.1.1');
+        expect.unreachable();
+      } catch (err) {
+        expect(err).toBeInstanceOf(IdleRoomCapError);
+        expect((err as IdleRoomCapError).retryAfterSec).toBe(15);
+      }
+      t += 15_001;
+      expect(() => m.create('testarena', false, {}, 'normal', '1.1.1.1')).not.toThrow(); // create() reaps first
+      expect(m.size).toBe(1);
+    });
+
+    it('has no cap at 0', () => {
+      const m = make({ maxIdleRoomsPerIp: 0 });
+      for (let i = 0; i < 5; i++) m.create('testarena', false, {}, 'normal', '1.1.1.1');
+      expect(m.size).toBe(5);
+    });
+
+    it('reaps a never-joined room after the short grace, but keeps a joined-then-emptied room for the long one', () => {
+      const m = make();
+      const idle = m.create('testarena', false);
+      const used = m.create('testarena', false);
+      const { room } = m.get(used.code)!;
+      room.removePlayer(room.addPlayer(humanWs(), 'Human', 'T').id);
+
+      t += 20_001;
+      m.reap();
+      expect(m.get(idle.code)).toBeUndefined();
+      expect(m.get(used.code)).toBeDefined();
+
+      t += 40_000;
+      m.reap();
+      expect(m.get(used.code)).toBeUndefined();
+    });
+
+    it('uses the long grace for every room when the short grace is 0', () => {
+      const m = make({ emptyRoomGraceMs: 0 });
+      const idle = m.create('testarena', false);
+      t += 59_000;
+      m.reap();
+      expect(m.get(idle.code)).toBeDefined();
+      t += 2_000;
+      m.reap();
+      expect(m.get(idle.code)).toBeUndefined();
+    });
   });
 });

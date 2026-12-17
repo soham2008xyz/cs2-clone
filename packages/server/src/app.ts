@@ -93,7 +93,11 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
 
   const limits = loadLimitsConfig(env);
 
-  const manager = new RoomManager(limits.maxRooms, { maxBytes: limits.sendBufferBytes, kickMs: limits.sendBufferKickMs });
+  const manager = new RoomManager(
+    limits.maxRooms,
+    { maxBytes: limits.sendBufferBytes, kickMs: limits.sendBufferKickMs },
+    { maxIdleRoomsPerIp: limits.maxIdleRoomsPerIp, emptyRoomGraceMs: limits.emptyRoomGraceMs },
+  );
   const createLimiter = new KeyedRateLimiter(limits.createBurst, limits.createPerMin / 60);
   const reapTimer = setInterval(() => {
     manager.reap();

@@ -5,6 +5,8 @@ export interface LimitsConfig {
   maxRooms: number;
   createBurst: number; // rooms one IP can create back to back
   createPerMin: number; // sustained rooms per minute per IP
+  maxIdleRoomsPerIp: number; // live rooms one IP created that no human has joined (0 = no cap)
+  emptyRoomGraceMs: number; // reap grace for rooms no human has joined (0 = same as joined rooms, 60 s)
   trustedProxyHops: number;
   heartbeatMs: number; // ping interval; a socket that misses one round's pong is terminated (0 = off)
   joinTimeoutMs: number; // close a socket that has not sent `join` by then (0 = off)
@@ -23,6 +25,8 @@ export function loadLimitsConfig(env: Record<string, string | undefined>): Limit
     maxRooms: envInt(env, 'CS2D_MAX_ROOMS', DEFAULT_MAX_ROOMS),
     createBurst: envInt(env, 'CS2D_CREATE_BURST', 10),
     createPerMin: envInt(env, 'CS2D_CREATE_PER_MIN', 6),
+    maxIdleRoomsPerIp: envInt(env, 'CS2D_MAX_IDLE_ROOMS_PER_IP', 3),
+    emptyRoomGraceMs: envInt(env, 'CS2D_EMPTY_ROOM_GRACE_MS', 20000),
     trustedProxyHops: envInt(env, 'CS2D_TRUSTED_PROXY_HOPS', env.RENDER ? 1 : 0),
     heartbeatMs: envInt(env, 'CS2D_HEARTBEAT_MS', 10000),
     joinTimeoutMs: envInt(env, 'CS2D_JOIN_TIMEOUT_MS', 10000),
