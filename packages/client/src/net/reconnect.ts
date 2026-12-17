@@ -18,7 +18,8 @@ export function shouldReconnect(code: number): boolean {
 
 /** Delay before retry number `attempt` (0-based), or null once the budget is spent. */
 export function reconnectDelay(attempt: number): number | null {
-  return RECONNECT_DELAYS_MS[attempt] ?? null;
+  if (attempt < 0) return null;
+  return RECONNECT_DELAYS_MS.at(attempt) ?? null;
 }
 
 /**

@@ -44,8 +44,8 @@ const ABNORMAL_CLOSE = 1006;
 
 /** Puts the room code back in the menu's join field so a manual rejoin is one click. */
 function prefillJoinCode(code: string): void {
-  const field = typeof document === 'undefined' ? null : (document.getElementById('menu-join-code') as HTMLInputElement | null);
-  if (field) field.value = code;
+  const field = typeof document === 'undefined' ? null : document.getElementById('menu-join-code');
+  if (field && 'value' in field) field.value = code;
 }
 
 interface Entity {
@@ -192,7 +192,17 @@ export class GameScene extends Phaser.Scene {
       teardownPause();
     });
 
-    initPause({ onLeave: () => this.leaveMatch(), onToggle: (open) => this.onPauseToggle(open) });
+    initPause({
+      onLeave: () => {
+        this.leaveMatch();
+      },
+      onOpen: () => {
+        this.paused = true;
+      },
+      onClose: () => {
+        this.onPauseClose();
+      },
+    });
     initChat(
       (text) => this.game.events.emit('chat:send', text),
       (open) => this.game.events.emit('chat:toggle', open),
@@ -267,7 +277,9 @@ export class GameScene extends Phaser.Scene {
       }
       for (const ev of msg.ev ?? []) this.handleEvent(ev);
     };
-    this.conn.onClose = (code, reason) => this.onConnectionLost(code, reason);
+    this.conn.onClose = (code, reason) => {
+      this.onConnectionLost(code, reason);
+    };
     this.conn.onChat = (msg) => {
       appendChatLine(msg.from, msg.text, teamChatColor(msg.team));
     };
@@ -322,7 +334,9 @@ export class GameScene extends Phaser.Scene {
     this.predictor = new Predictor(this.map);
     this.spawned = false;
     this.statusText.setText(`Reconnecting… (${this.reconnectAttempt}/${MAX_RECONNECT_ATTEMPTS})`).setVisible(true);
-    this.reconnectTimer = this.time.delayedCall(delay, () => this.openConnection(false));
+    this.reconnectTimer = this.time.delayedCall(delay, () => {
+      this.openConnection(false);
+    });
   }
 
   /** Esc → Leave match: close the socket on purpose and go straight back to the menu. */
@@ -337,9 +351,10 @@ export class GameScene extends Phaser.Scene {
     this.game.events.emit('session:end');
   }
 
-  private onPauseToggle(open: boolean): void {
-    this.paused = open;
-    if (!open && this.input.activePointer.isDown) this.attackLatched = true;
+  private onPauseClose(): void {
+    this.paused = false;
+    // a click held while closing the panel must not turn into a shot
+    if (this.input.activePointer.isDown) this.attackLatched = true;
   }
 
   /** Shows why the session ended, then hands the player back to the menu (once). */

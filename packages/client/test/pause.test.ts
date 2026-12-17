@@ -11,7 +11,8 @@ function press(key: string, target: EventTarget = window): void {
 }
 
 let onLeave: Mock<() => void>;
-let onToggle: Mock<(open: boolean) => void>;
+let onOpen: Mock<() => void>;
+let onClose: Mock<() => void>;
 
 beforeEach(() => {
   document.body.innerHTML = `
@@ -22,8 +23,9 @@ beforeEach(() => {
     </div>`;
   teardownPause();
   onLeave = vi.fn<() => void>();
-  onToggle = vi.fn<(open: boolean) => void>();
-  initPause({ onLeave, onToggle });
+  onOpen = vi.fn<() => void>();
+  onClose = vi.fn<() => void>();
+  initPause({ onLeave, onOpen, onClose });
 });
 
 describe('pause panel', () => {
@@ -31,10 +33,10 @@ describe('pause panel', () => {
     press('Escape');
     expect(el('pause').hidden).toBe(false);
     expect(isPauseOpen()).toBe(true);
-    expect(onToggle).toHaveBeenLastCalledWith(true);
+    expect(onOpen).toHaveBeenCalledTimes(1);
     press('Escape');
     expect(el('pause').hidden).toBe(true);
-    expect(onToggle).toHaveBeenLastCalledWith(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('Resume closes the panel', () => {
@@ -42,7 +44,7 @@ describe('pause panel', () => {
     el('pause-resume').click();
     expect(el('pause').hidden).toBe(true);
     expect(isPauseOpen()).toBe(false);
-    expect(onToggle).toHaveBeenLastCalledWith(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(onLeave).not.toHaveBeenCalled();
   });
 
@@ -56,7 +58,7 @@ describe('pause panel', () => {
   it('ignores Esc typed in a text field (the chat box uses it to cancel)', () => {
     press('Escape', el('chat-input'));
     expect(el('pause').hidden).toBe(true);
-    expect(onToggle).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('ignores other keys', () => {
@@ -68,13 +70,13 @@ describe('pause panel', () => {
     teardownPause();
     press('Escape');
     expect(el('pause').hidden).toBe(true);
-    expect(onToggle).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
 
-    const toggle2 = vi.fn<(open: boolean) => void>();
-    initPause({ onLeave, onToggle: toggle2 });
-    initPause({ onLeave, onToggle: toggle2 });
+    const open2 = vi.fn<() => void>();
+    initPause({ onLeave, onOpen: open2, onClose });
+    initPause({ onLeave, onOpen: open2, onClose });
     press('Escape');
-    expect(toggle2).toHaveBeenCalledTimes(1);
+    expect(open2).toHaveBeenCalledTimes(1);
   });
 
   it('teardown hides an open panel', () => {

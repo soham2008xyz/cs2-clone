@@ -22,6 +22,7 @@ describe('reconnectDelay', () => {
   it('returns null once the attempts are used up', () => {
     expect(reconnectDelay(MAX_RECONNECT_ATTEMPTS)).toBeNull();
     expect(reconnectDelay(MAX_RECONNECT_ATTEMPTS + 5)).toBeNull();
+    expect(reconnectDelay(-1)).toBeNull();
   });
 });
 

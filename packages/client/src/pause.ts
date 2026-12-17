@@ -3,7 +3,8 @@
 
 interface PauseHandlers {
   onLeave: () => void;
-  onToggle: (open: boolean) => void;
+  onOpen: () => void;
+  onClose: () => void;
 }
 
 let handlers: PauseHandlers | null = null; // null while no match owns the panel
@@ -17,11 +18,13 @@ function setOpen(next: boolean): void {
   open = next;
   const el = panel();
   if (el) el.hidden = !next;
-  handlers?.onToggle(next);
+  if (next) handlers?.onOpen();
+  else handlers?.onClose();
 }
 
 function isTextField(target: EventTarget | null): boolean {
-  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+  const tag = target instanceof Element ? target.tagName : '';
+  return tag === 'INPUT' || tag === 'TEXTAREA';
 }
 
 /** Points the panel at the current scene. Safe to call on every match start. */
@@ -31,7 +34,11 @@ export function initPause(next: PauseHandlers): void {
   const el = panel();
   if (el) el.hidden = true;
   const resume = document.getElementById('pause-resume');
-  if (resume) resume.onclick = () => setOpen(false);
+  if (resume) {
+    resume.onclick = () => {
+      setOpen(false);
+    };
+  }
   const leave = document.getElementById('pause-leave');
   if (leave) {
     leave.onclick = () => {

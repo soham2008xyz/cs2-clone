@@ -520,7 +520,7 @@ describe('GameScene — reconnect on a dropped connection', () => {
 });
 
 describe('GameScene — pause panel and leaving', () => {
-  const handlers = () => (initPause as Mock).mock.calls.at(-1)![0] as { onLeave: () => void; onToggle: (open: boolean) => void };
+  const handlers = () => (initPause as Mock).mock.calls.at(-1)![0] as { onLeave: () => void; onOpen: () => void; onClose: () => void };
 
   it('Leave match closes the socket, reports a quit and returns to the menu', () => {
     s.create();
@@ -549,20 +549,20 @@ describe('GameScene — pause panel and leaving', () => {
 
   it('ignores hotkeys and sends no buttons while the panel is open', () => {
     s.create();
-    handlers().onToggle(true);
+    handlers().onOpen();
     hotkeys.get('ONE')!();
     expect(s.pendingSlot).toBeUndefined();
     expect(s.pollButtons()).toBe(0);
-    handlers().onToggle(false);
+    handlers().onClose();
     hotkeys.get('ONE')!();
     expect(s.pendingSlot).toBe(1);
   });
 
   it('keeps a click held through closing the panel from turning into a shot', () => {
     s.create();
-    handlers().onToggle(true);
+    handlers().onOpen();
     s.input.activePointer.isDown = true;
-    handlers().onToggle(false);
+    handlers().onClose();
     expect(s.attackLatched).toBe(true);
   });
 
