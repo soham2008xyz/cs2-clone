@@ -10,6 +10,16 @@ import {
   type WelcomeMsg,
 } from '@cs2d/shared';
 
+/** How long a websocket may stay in CONNECTING before we give up on the host. */
+export const CONNECT_TIMEOUT_MS = 8000;
+
+export class ConnectTimeoutError extends Error {
+  constructor(url: string) {
+    super(`server did not answer: ${url}`);
+    this.name = 'ConnectTimeoutError';
+  }
+}
+
 export class Connection {
   private ws!: WebSocket;
   onWelcome: (msg: WelcomeMsg) => void = () => {};
@@ -19,11 +29,22 @@ export class Connection {
   onPong: (msg: PongMsg) => void = () => {};
   onClose: (code: number, reason: string) => void = () => {};
 
-  connect(url: string): Promise<void> {
+  connect(url: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<void> {
     return new Promise((resolve, reject) => {
       this.ws = new WebSocket(url);
-      this.ws.onopen = () => resolve();
-      this.ws.onerror = () => reject(new Error(`cannot reach ${url}`));
+      // a dead host can leave the socket in CONNECTING for a long time
+      const timer = setTimeout(() => {
+        this.disconnect();
+        reject(new ConnectTimeoutError(url));
+      }, timeoutMs);
+      this.ws.onopen = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      this.ws.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error(`cannot reach ${url}`));
+      };
       this.ws.onclose = (ev) => this.onClose(ev.code, ev.reason);
       this.ws.onmessage = (ev) => {
         const msg = decode<ServerMsg>(ev.data as string);
