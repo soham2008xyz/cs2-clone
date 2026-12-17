@@ -123,6 +123,11 @@ describe('GameScene.create — setup', () => {
     expect((window as unknown as { __scene: unknown }).__scene).toBe(s);
   });
 
+  it('fails loudly when the scene has no keyboard plugin', () => {
+    (s.input as { keyboard: unknown }).keyboard = null;
+    expect(() => s.create()).toThrow('GameScene needs keyboard input enabled');
+  });
+
   it('resets per-run input state because scene instances are reused on restart', () => {
     s.buyOpen = true;
     s.attackLatched = true;

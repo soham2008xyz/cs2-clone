@@ -146,13 +146,15 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setZoom(1.25);
     this.cameras.main.centerOn(this.map.widthPx / 2, this.map.heightPx / 2);
 
+    const keyboard = this.input.keyboard;
+    if (!keyboard) throw new Error('GameScene needs keyboard input enabled');
     // enableCapture = false: Phaser's capture calls preventDefault on these keys
     // at window level, which stops them reaching the chat input (#127). None of
     // them has a browser default the game needs to block.
-    this.keys = this.input.keyboard!.addKeys('W,A,S,D,SHIFT,R,E,G,ONE,TWO,THREE,FOUR', false) as GameScene['keys'];
+    this.keys = keyboard.addKeys('W,A,S,D,SHIFT,R,E,G,ONE,TWO,THREE,FOUR', false) as GameScene['keys'];
     // discrete hotkeys must not fire while the chat input has focus
     const hotkey = (key: string, fn: () => void): void => {
-      this.input.keyboard!.on(`keydown-${key}`, () => {
+      keyboard.on(`keydown-${key}`, () => {
         if (!this.chatOpen) fn();
       });
     };
