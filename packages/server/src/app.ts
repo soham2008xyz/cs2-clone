@@ -103,7 +103,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
   const clientDist = options.clientDist ?? DEFAULT_CLIENT_DIST;
   const port = options.port ?? Number(env.PORT ?? 8090);
   // CS2D_FAST=1 shrinks round timings for integration tests
-  const fastTimings = env.CS2D_FAST === '1' ? { freeze: 1, round: 20, bomb: 4, plant: 0.5, defuse: 1, defuseKit: 0.5, roundEnd: 1 } : {};
+  const fastTimings = env.CS2D_FAST === '1' ? { freeze: 1, round: 20, bomb: 4, plant: 0.5, defuse: 1, defuseKit: 0.5, roundEnd: 1, reconnectGrace: 1 } : {};
 
   const limits = loadLimitsConfig(env);
 
@@ -166,6 +166,13 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
 
     const dispatch = (msg: ClientMsg): void => {
       if (msg.t === 'join' && playerId === null) {
+        const resumed = msg.rt ? room.resumePlayer(ws, msg.rt) : null;
+        if (resumed) {
+          playerId = resumed.id;
+          playerTeam = resumed.team;
+          console.log(`[room ${meta.code}] ${resumed.name} resumed as ${resumed.team} (#${resumed.id})`);
+          return;
+        }
         if (room.isFull) {
           ws.close(4003, 'room full');
           return;
@@ -214,11 +221,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
 
     ws.on('close', () => {
       if (playerId !== null) {
-        const departedTeam = room.removePlayer(playerId);
-        console.log(`[room ${meta.code}] #${playerId} left, ${room.players.size} online`);
-        if (meta.backfillBots && departedTeam && room.phase !== 'waiting') {
-          if (!room.isFull) room.addBot(departedTeam, meta.botDifficulty);
-        }
+        // mid-match the slot is held for a resume; bot backfill runs when it expires (RoomManager)
+        room.disconnectPlayer(playerId, ws);
+        console.log(`[room ${meta.code}] #${playerId} disconnected, ${room.players.size} in room`);
       }
     });
   });

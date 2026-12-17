@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
   applyArmor,
@@ -118,6 +119,8 @@ export interface RoomTimings {
   defuse: number;
   defuseKit: number;
   roundEnd: number;
+  /** How long a dropped player's slot (team, money, K/D) is held for a resume. */
+  reconnectGrace: number;
 }
 
 const DEFAULT_TIMINGS: RoomTimings = {
@@ -128,6 +131,7 @@ const DEFAULT_TIMINGS: RoomTimings = {
   defuse: DEFUSE_TIME,
   defuseKit: DEFUSE_TIME_KIT,
   roundEnd: ROUND_END_TIME,
+  reconnectGrace: 60,
 };
 
 export interface WeaponSlot {
@@ -169,6 +173,8 @@ export interface PlayerConn {
   blindUntilTick: number; // 0 = not blinded
   kills: number;
   deaths: number;
+  resumeToken?: string; // humans only: sent in `welcome`, reclaims this slot via `join.rt`
+  disconnectedAtTick?: number; // set while the socket is gone and the slot is held
 }
 
 interface BombState {
@@ -271,6 +277,8 @@ export class Room {
   private readonly visibility = new VisibilityMemory<PlayerSnap>();
 
   readonly times: RoomTimings;
+  /** Called with the team when a held slot's grace window runs out (bot backfill hooks in here). */
+  onSlotExpired: ((team: TeamId) => void) | null = null;
 
   constructor(mapName: string, timings: Partial<RoomTimings> = {}) {
     this.map = getMap(mapName);
@@ -356,11 +364,12 @@ export class Room {
       kills: 0,
       deaths: 0,
     };
+    if (ws) player.resumeToken = randomUUID();
     this.givePistolLoadout(player);
     const teamCount = [...this.players.values()].filter((q) => q.team === team).length;
     player.pos = this.spawnPos(team, teamCount);
     this.players.set(player.id, player);
-    ws?.send(encode({ t: 'welcome', id: player.id, map: this.map.def.name, tick: this.tick }));
+    this.sendWelcome(player);
     this.broadcastRoster();
 
     // mid-round joiners wait dead until next round (except warmup)
@@ -379,6 +388,65 @@ export class Room {
     this.visibility.forget(id);
     this.broadcastRoster();
     return p?.team ?? null;
+  }
+
+  private sendWelcome(p: PlayerConn): void {
+    p.ws?.send(encode({ t: 'welcome', id: p.id, map: this.map.def.name, tick: this.tick, rt: p.resumeToken }));
+  }
+
+  /**
+   * Socket closed. Mid-match a human keeps their slot (dead for the round) for
+   * `reconnectGrace` seconds; in warmup, or for a bot, the slot goes at once.
+   * `ws` must be the socket that closed, so a stale close after a resume is a no-op.
+   */
+  disconnectPlayer(id: number, ws: WebSocket | null): void {
+    const p = this.players.get(id);
+    if (!p || p.ws !== ws || p.disconnectedAtTick !== undefined) return;
+    if (this.phase === 'waiting' || this.bots.has(id) || !p.resumeToken) {
+      this.removePlayer(id);
+      return;
+    }
+    if (p.hasBomb) this.dropBomb(p);
+    p.ws = null;
+    p.disconnectedAtTick = this.tick;
+    p.alive = false;
+    p.actionStartTick = 0;
+    p.inputQueue = [];
+    p.buttons = 0;
+    p.prevButtons = 0;
+    this.broadcastRoster();
+  }
+
+  /** Reclaim a held (or still-connected) slot by its resume token. Returns null for an unknown token. */
+  resumePlayer(ws: WebSocket, token: string): PlayerConn | null {
+    const p = token ? [...this.players.values()].find((q) => q.resumeToken === token) : undefined;
+    if (!p) return null;
+    if (p.ws && p.ws !== ws) p.ws.close(4001, 'resumed elsewhere');
+    p.ws = ws;
+    p.disconnectedAtTick = undefined;
+    p.lastSeq = 0; // the new connection numbers its inputs from scratch
+    if (this.phase === 'freeze') p.alive = true; // already at spawn with this round's loadout
+    this.sendWelcome(p);
+    this.broadcastRoster();
+    return p;
+  }
+
+  /** Drop held slots whose grace window ran out. */
+  private expireDisconnected(): void {
+    const graceTicks = sec(this.times.reconnectGrace);
+    for (const p of [...this.players.values()]) {
+      if (p.disconnectedAtTick === undefined || this.tick - p.disconnectedAtTick < graceTicks) continue;
+      this.removePlayer(p.id);
+      this.onSlotExpired?.(p.team);
+    }
+  }
+
+  /** True while some team has nobody connected (all its slots are held for a resume). */
+  private teamAwaitingReconnect(): boolean {
+    return (['T', 'CT'] as const).some((team) => {
+      const members = this.teamPlayers(team);
+      return members.length > 0 && members.every((p) => p.disconnectedAtTick !== undefined);
+    });
   }
 
   /** Pre-match team switch only — avoids mid-round economy/loadout weirdness. */
@@ -805,11 +873,12 @@ export class Room {
       p.activeSlot = p.primary ? 1 : 2;
     }
     if (p.team === 'T') p.hasKit = false;
+    if (p.disconnectedAtTick !== undefined) p.alive = false; // held slot: no body in the world until they resume
   }
 
   /** Hand the bomb to a random T. */
   private assignBomb(): void {
-    const ts = this.teamPlayers('T');
+    const ts = this.teamPlayers('T').filter((p) => p.disconnectedAtTick === undefined);
     if (ts.length > 0) {
       const carrier = ts[Math.floor(this.rng() * ts.length)];
       carrier.hasBomb = true;
@@ -844,25 +913,32 @@ export class Room {
     this.startRound();
   }
 
+  /** Back to warmup with a clean slate: everything `startMatch` clears, plus the round world and held slots. */
   private resetToWarmup(): void {
     this.phase = 'waiting';
     this.roundNumber = 0;
     this.score = { T: 0, CT: 0 };
-    this.bomb.mode = 'none';
-    this.groundItems.clear();
-    this.activeNades.clear();
-    this.smokes.clear();
-    this.fires.clear();
-    this.fireVersion++; // bots must repath now that fires were cleared out from under them
+    this.streaks = { T: 0, CT: 0 };
+    this.clearRoundWorld(); // also bumps fireVersion so bots repath
+    for (const p of [...this.players.values()]) {
+      if (p.disconnectedAtTick !== undefined) this.removePlayer(p.id); // warmup holds no slots
+      else this.visibility.forget(p.id);
+    }
     const byTeam: Record<TeamId, number> = { T: 0, CT: 0 };
     for (const p of this.players.values()) {
       p.alive = true;
       p.hp = MAX_HP;
       p.hasBomb = false;
       p.money = START_MONEY;
+      p.kills = 0;
+      p.deaths = 0;
       p.armor = 0;
       p.hasHelmet = false;
+      p.hasKit = false;
       p.primary = null;
+      p.reloadEndTick = 0;
+      p.actionStartTick = 0;
+      p.respawnTick = 0;
       p.nades = [];
       p.blindUntilTick = 0;
       this.givePistolLoadout(p);
@@ -1141,6 +1217,7 @@ export class Room {
     this.tick++;
 
     this.advancePhase();
+    this.expireDisconnected();
     this.guardAbandonedMatch();
 
     const canMove = this.phase !== 'freeze';
@@ -1164,7 +1241,7 @@ export class Room {
       if (this.teamPlayers('T').length > 0 && this.teamPlayers('CT').length > 0) {
         this.startMatch();
       }
-    } else if (this.phase === 'freeze' && this.tick >= this.phaseEndTick) {
+    } else if (this.phase === 'freeze' && this.tick >= this.phaseEndTick && !this.teamAwaitingReconnect()) {
       this.phase = 'live';
       this.liveStartTick = this.tick;
       this.phaseEndTick = this.tick + sec(this.times.round);
@@ -1432,7 +1509,8 @@ export class Room {
       team: p.team,
       k: p.kills,
       d: p.deaths,
-      ...(p.ws === null ? { bot: 1 as const } : {}),
+      ...(p.ws === null && p.disconnectedAtTick === undefined ? { bot: 1 as const } : {}),
+      ...(p.disconnectedAtTick === undefined ? {} : { dc: 1 as const }),
     }));
     for (const p of this.players.values()) {
       p.ws?.send(encode({ t: 'roster', players: roster }));

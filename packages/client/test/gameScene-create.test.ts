@@ -284,6 +284,21 @@ describe('GameScene.create — welcome', () => {
     expect(s.statusText.visible).toBe(false);
   });
 
+  it('stores the resume token and sends it back on the next join to this room', async () => {
+    const m = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v) });
+    try {
+      s.create();
+      s.conn.onWelcome({ t: 'welcome', id: 9, map: 'testarena', tick: 0, rt: 'tok-1' });
+      expect(m.get('cs2d:rt:ABCD')).toBe('tok-1');
+      s.create();
+      connectDeferred.resolve();
+      await vi.waitFor(() => expect(s.conn.send).toHaveBeenCalledWith({ t: 'join', name: 'Me', team: 'T', rt: 'tok-1' }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('rebuilds the game when the room runs a different map than the menu assumed', () => {
     s.create();
     s.conn.onWelcome({ t: 'welcome', id: 9, map: 'dust2', tick: 0 });

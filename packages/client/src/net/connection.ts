@@ -58,3 +58,27 @@ export function serverUrl(roomCode: string): string {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${location.host}?room=${room}`;
 }
+
+/**
+ * Resume token from the server's `welcome`, kept per tab and room. Sending it
+ * back as `join.rt` reclaims the same slot (id, team, money, K/D) while the
+ * server still holds it; an unknown or expired token is ignored and the
+ * server makes a fresh player.
+ */
+const resumeKey = (roomCode: string): string => `cs2d:rt:${roomCode.toUpperCase()}`;
+
+export function saveResumeToken(roomCode: string, token: string | undefined): void {
+  try {
+    if (token) sessionStorage.setItem(resumeKey(roomCode), token);
+  } catch {
+    // storage blocked (private mode): resume just won't be offered
+  }
+}
+
+export function loadResumeToken(roomCode: string): string | undefined {
+  try {
+    return sessionStorage.getItem(resumeKey(roomCode)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}

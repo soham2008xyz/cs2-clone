@@ -291,7 +291,7 @@ describe('WebSocket', () => {
     expect(console.warn).toHaveBeenCalled();
   });
 
-  it('removes the player on disconnect and backfills a bot mid-match when the room asks for it', async () => {
+  it('holds a dropped slot mid-match, then backfills a bot when the grace window runs out', async () => {
     const code = await createRoom({ map: 'testarena', backfillBots: true });
     const { room } = server.manager.get(code)!;
     const c = connect(code);
@@ -301,7 +301,42 @@ describe('WebSocket', () => {
     vi.spyOn(room, 'phase', 'get').mockReturnValue('live');
     c.ws.close();
     await c.closed;
-    await vi.waitFor(() => expect([...room.players.values()].filter((p) => p.ws === null && p.name.startsWith('Bot_'))).toHaveLength(1));
+    await vi.waitFor(() => expect([...room.players.values()].some((p) => p.disconnectedAtTick !== undefined)).toBe(true));
+    expect([...room.players.values()].some((p) => p.name.startsWith('Bot_'))).toBe(false); // slot held, no bot yet
+    // CS2D_FAST grace is 1 s
+    await vi.waitFor(() => expect([...room.players.values()].filter((p) => p.ws === null && p.name.startsWith('Bot_'))).toHaveLength(1), {
+      timeout: 4000,
+    });
+    expect([...room.players.values()].some((p) => p.name === 'Ann')).toBe(false);
+  });
+
+  it('a join with the welcome resume token reclaims the slot after a drop', async () => {
+    const code = await createRoom();
+    const { room } = server.manager.get(code)!;
+    const a = connect(code);
+    const b = connect(code);
+    await Promise.all([a.opened, b.opened]);
+    a.send({ t: 'join', name: 'Ann', team: 'T' });
+    b.send({ t: 'join', name: 'Bob', team: 'CT' });
+    await Promise.all([a.next('welcome'), b.next('welcome')]);
+    const welcome = a.msgs.find((m) => m.t === 'welcome') as Extract<ServerMsg, { t: 'welcome' }>;
+    expect(typeof welcome.rt).toBe('string');
+    await vi.waitFor(() => expect(room.phase).not.toBe('waiting'));
+    room.players.get(welcome.id)!.money = 3456;
+    a.ws.close();
+    await a.closed;
+    await vi.waitFor(() => expect(room.players.get(welcome.id)?.disconnectedAtTick).toBeDefined());
+
+    const again = connect(code);
+    await again.opened;
+    again.send({ t: 'join', name: 'Ann', rt: welcome.rt });
+    await again.next('welcome');
+    const back = again.msgs.find((m) => m.t === 'welcome') as Extract<ServerMsg, { t: 'welcome' }>;
+    expect(back.id).toBe(welcome.id);
+    const p = room.players.get(welcome.id)!;
+    expect(p.team).toBe('T');
+    expect(p.money).toBe(3456);
+    expect(room.phase).not.toBe('waiting');
   });
 
   it('does not backfill when the room is still waiting', async () => {

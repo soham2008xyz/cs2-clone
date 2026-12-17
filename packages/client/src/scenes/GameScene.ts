@@ -27,7 +27,7 @@ import { sfx } from '../audio/sfx.js';
 import { toggleMute, unlockAudio } from '../audio/synth.js';
 import { appendChatLine, initChat } from '../chat.js';
 import { closeMessage } from '../net/closeReasons.js';
-import { Connection, serverUrl } from '../net/connection.js';
+import { Connection, loadResumeToken, saveResumeToken, serverUrl } from '../net/connection.js';
 import { Predictor } from '../net/prediction.js';
 import { SnapshotBuffer, type RemoteState } from '../net/interpolation.js';
 import { renderMap } from '../render/mapRender.js';
@@ -205,6 +205,7 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       this.myId = msg.id;
+      saveResumeToken(session.roomCode, msg.rt);
       this.statusText.setVisible(false);
       if (session.entry) {
         // only now is the player admitted and the map authoritative; report each menu entry once
@@ -258,7 +259,8 @@ export class GameScene extends Phaser.Scene {
     this.conn
       .connect(serverUrl(session.roomCode))
       .then(() => {
-        this.conn.send({ t: 'join', name: session.name, team: session.team });
+        const rt = loadResumeToken(session.roomCode);
+        this.conn.send({ t: 'join', name: session.name, team: session.team, ...(rt ? { rt } : {}) });
         if (session.botsRequested) this.conn.send({ t: 'bots', ...session.botsRequested });
         this.pingTimer = this.time.addEvent({
           delay: 2000,
