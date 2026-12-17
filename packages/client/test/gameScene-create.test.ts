@@ -115,7 +115,7 @@ describe('GameScene.create — setup', () => {
   it('builds the world, wires input and launches the HUD', () => {
     s.create();
     expect(renderMap).toHaveBeenCalledTimes(1);
-    expect(s.input.keyboard.addKeys).toHaveBeenCalledWith(expect.stringContaining('W,A,S,D'));
+    expect(s.input.keyboard.addKeys).toHaveBeenCalledWith(expect.stringContaining('W,A,S,D'), false);
     expect(s.scene.launch).toHaveBeenCalledWith('Hud');
     expect(initChat).toHaveBeenCalledTimes(1);
     expect(s.statusText.calls.some((c) => c.method === 'setOrigin')).toBe(true);
