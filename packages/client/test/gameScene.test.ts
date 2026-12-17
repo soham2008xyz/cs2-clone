@@ -26,6 +26,7 @@ vi.mock('../src/audio/sfx.js', () => ({ sfx: vi.fn() }));
 vi.mock('../src/audio/synth.js', () => ({ toggleMute: vi.fn(), unlockAudio: vi.fn() }));
 vi.mock('../src/render/mapRender.js', () => ({ renderMap: vi.fn() }));
 vi.mock('../src/chat.js', () => ({ appendChatLine: vi.fn(), initChat: vi.fn() }));
+vi.mock('../src/pause.js', () => ({ initPause: vi.fn(), teardownPause: vi.fn() }));
 vi.mock('../src/scenes/BootScene.js', () => ({ playerTexture: (_s: unknown, team: TeamId) => `player_${team}` }));
 
 const { GameScene } = await import('../src/scenes/GameScene.js');
@@ -421,6 +422,56 @@ describe('GameScene.applyRoster', () => {
     expect(g.entities.has(3)).toBe(false);
     expect(mate.sprite.destroyed && enemy.label.destroyed).toBe(true);
     expect(g.game.events.payloads('hud:roster')).toHaveLength(1);
+  });
+
+  const followTargets = (): unknown[] => g.cameras.main.calls.filter((c) => c.method === 'startFollow').map((c) => c.args[0]);
+  const layerOf = (o: FakeObject): 'friend' | 'enemy' | 'both' | 'none' => {
+    const inFriend = g.friendLayer.calls.some((c) => c.method === 'add' && c.args[0] === o);
+    const inEnemy = g.enemyLayer.calls.some((c) => c.method === 'add' && c.args[0] === o);
+    return inFriend && inEnemy ? 'both' : inFriend ? 'friend' : inEnemy ? 'enemy' : 'none';
+  };
+
+  it('follows the new own sprite after a side swap flips every team', () => {
+    g.update(0, 0);
+    const oldSprite = g.entities.get(1)!.sprite;
+    expect(followTargets()).toEqual([oldSprite]);
+
+    g.applyRoster(roster([1, 'Me', 'CT'], [2, 'Mate', 'CT'], [3, 'Enemy', 'T'])); // what Room.swapSides sends
+    g.update(0, 0);
+    const newSprite = g.entities.get(1)!.sprite;
+    expect(newSprite).not.toBe(oldSprite);
+    expect(followTargets().at(-1)).toBe(newSprite);
+    expect(g.spectateTarget).toBe(1);
+  });
+
+  it('drops the spectate target when the spectated teammate is rebuilt', () => {
+    g.alive = false;
+    sampled.set(2, remote(100, 200));
+    g.update(0, 0);
+    const oldMate = g.entities.get(2)!.sprite;
+    expect(followTargets().at(-1)).toBe(oldMate);
+
+    g.applyRoster(roster([1, 'Me', 'CT'], [2, 'Mate', 'CT'], [3, 'Enemy', 'T']));
+    g.update(0, 0);
+    expect(followTargets().at(-1)).toBe(g.entities.get(2)!.sprite);
+    expect(g.entities.get(2)!.sprite).not.toBe(oldMate);
+  });
+
+  it('puts every entity in the layer that matches the current teams after the local player switches team', () => {
+    g.match = { ph: 'waiting', end: 0, rn: 0, st: 0, sct: 0 };
+    g.roster = new Map(roster([1, 'Me', 'T'], [2, 'Mate', 'T'], [3, 'Enemy', 'CT'], [4, 'Other', 'CT']).map((e) => [e.id, e]));
+    for (const id of [2, 3, 4]) sampled.set(id, remote(id, id));
+    g.update(0, 0);
+
+    g.applyRoster(roster([1, 'Me', 'CT'], [2, 'Mate', 'T'], [3, 'Enemy', 'CT'], [4, 'Other', 'CT'])); // only we switched
+    g.update(0, 0);
+    expect(g.myTeam).toBe('CT');
+    for (const [id, e] of g.entities) {
+      const want = id === g.myId || g.roster.get(id)!.team === g.myTeam ? 'friend' : 'enemy';
+      expect(layerOf(e.sprite), `sprite ${id}`).toBe(want);
+      expect(layerOf(e.label), `label ${id}`).toBe(want);
+    }
+    expect(followTargets().at(-1)).toBe(g.entities.get(1)!.sprite);
   });
 });
 

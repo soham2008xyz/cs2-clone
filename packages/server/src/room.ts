@@ -85,6 +85,7 @@ import {
 import { BotController, type BotDifficulty } from './bots/bot.js';
 import { LagCompensator } from './lagcomp.js';
 import { VisibilityMemory, type Sighting } from './visibility.js';
+import { FixedStepLoop, systemClock, type TickClock } from './tickLoop.js';
 
 const SNAPSHOT_EVERY = Math.round(TICK_RATE / SNAPSHOT_RATE);
 const NO_SEND_LIMITS: SendBufferLimits = { maxBytes: 0, kickMs: 0 };
@@ -271,7 +272,7 @@ export class Room {
   private nextBotName = 1;
 
   private nextId = 1;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly loop: FixedStepLoop;
   private readonly rng = mulberry32(0xc0ffee);
   private readonly lagComp = new LagCompensator();
   private events: Array<{ ev: GameEvent; to?: number; src?: number }> = [];
@@ -281,7 +282,7 @@ export class Room {
 
   private readonly backpressure: SendBackpressure;
   /** Events from snapshots skipped for a slow reader, replayed with its next snapshot. */
-  private readonly heldEvents = new WeakMap<PlayerConn, Array<{ ev: GameEvent; to?: number; src?: number }>>();
+  private readonly heldEvents = new WeakMap<PlayerConn, { ev: GameEvent; to?: number; src?: number }[]>();
 
   /** Full idle live rounds before a human is kicked (0 = off). */
   private readonly afkRounds: number;
@@ -291,6 +292,7 @@ export class Room {
   constructor(
     mapName: string,
     timings: Partial<RoomTimings> = {},
+    clock: TickClock = systemClock,
     sendLimits: SendBufferLimits = NO_SEND_LIMITS,
     afkRounds = 0,
   ) {
@@ -298,22 +300,18 @@ export class Room {
     this.times = { ...DEFAULT_TIMINGS, ...timings };
     this.backpressure = new SendBackpressure(sendLimits);
     this.afkRounds = afkRounds;
+    this.loop = new FixedStepLoop(() => {
+      this.step();
+    }, clock);
   }
 
+  /** Runs `step()` at TICK_RATE on a fixed timestep (see tickLoop.ts). Idempotent. */
   start(): void {
-    if (this.timer) return;
-    this.timer = setInterval(() => {
-      try {
-        this.step();
-      } catch (err) {
-        console.error('[room] tick failed:', err); // one bad tick must not kill every room
-      }
-    }, 1000 / TICK_RATE);
+    this.loop.start();
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    this.loop.stop();
   }
 
   // ── players ───────────────────────────────────────────────────────────────
@@ -341,6 +339,46 @@ export class Room {
   /** True when humans + bots fill the room. */
   get isFull(): boolean {
     return this.players.size >= MAX_PLAYERS_PER_ROOM;
+  }
+
+  get botCount(): number {
+    return this.bots.size;
+  }
+
+  /** True while a human can still get in: a free slot, or a bot to give one up. */
+  get hasHumanSlot(): boolean {
+    return !this.isFull || this.botToReplace() !== null;
+  }
+
+  /**
+   * The bot a joining human replaces: from the requested team if it has one, else the
+   * larger team; dead bots first. Mid-round it never picks a team's last living player,
+   * since the joiner waits dead and that would end the round by elimination.
+   */
+  private botToReplace(requestedTeam?: TeamId): PlayerConn | null {
+    const midRound = this.phase === 'live' || this.phase === 'planted';
+    const bots = [...this.players.values()].filter(
+      (p) => this.bots.has(p.id) && (!midRound || !p.alive || this.aliveCount(p.team) > 1),
+    );
+    const onTeam = (team: TeamId) => bots.filter((b) => b.team === team);
+    const larger: TeamId = this.teamPlayers('T').length >= this.teamPlayers('CT').length ? 'T' : 'CT';
+    let pool = requestedTeam === 'T' || requestedTeam === 'CT' ? onTeam(requestedTeam) : [];
+    if (pool.length === 0) pool = onTeam(larger);
+    if (pool.length === 0) pool = bots;
+    if (pool.length === 0) return null;
+    return pool.find((b) => !b.alive) ?? pool[0];
+  }
+
+  /**
+   * Seats a human, replacing a bot (see botToReplace) when only bots fill the room.
+   * The human takes the replaced bot's team. Throws RoomFullError when no human slot is left.
+   */
+  addHuman(ws: WebSocket | null, name: string, requestedTeam?: TeamId): PlayerConn {
+    if (!this.isFull) return this.addPlayer(ws, name, requestedTeam);
+    const victim = this.botToReplace(requestedTeam);
+    if (!victim) throw new RoomFullError();
+    this.removePlayer(victim.id); // drops the bomb if the bot had it
+    return this.addPlayer(ws, name, victim.team);
   }
 
   /** Throws RoomFullError at the cap; callers on the wire check `isFull` first and close with 4003. */

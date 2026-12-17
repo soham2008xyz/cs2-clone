@@ -41,7 +41,7 @@ function playRounds(room: Room, n: number, tick: () => void = () => {}): void {
 }
 
 function duel(afkRounds: number) {
-  const room = new Room('testarena', FAST, undefined, afkRounds);
+  const room = new Room('testarena', FAST, undefined, undefined, afkRounds);
   const t = fakeWs();
   const ct = fakeWs();
   const tp = room.addPlayer(t.ws, 'T1', 'T');
@@ -115,7 +115,7 @@ describe('AFK kick', () => {
   });
 
   it('never kicks bots', () => {
-    const room = new Room('testarena', FAST, undefined, 1);
+    const room = new Room('testarena', FAST, undefined, undefined, 1);
     const ws = fakeWs();
     room.addPlayer(ws.ws, 'Human', 'T');
     room.addBot('T');

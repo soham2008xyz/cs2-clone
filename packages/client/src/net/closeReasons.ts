@@ -1,5 +1,6 @@
 /** Player-facing text for websocket close codes the server sends (see server/src/app.ts). */
 const CLOSE_MESSAGES: Record<number, string> = {
+  1001: 'server is restarting, rejoin in a minute', // graceful shutdown (server/src/shutdown.ts)
   4003: 'room full',
   4004: 'room not found',
   4009: 'kicked for being idle',

@@ -14,6 +14,10 @@ describe('closeMessage', () => {
     expect(closeMessage(4009, 'afk')).toBe('kicked for being idle');
   });
 
+  it('maps 1001 (server shutdown) to a restart message', () => {
+    expect(closeMessage(1001, 'server restarting')).toBe('server is restarting, rejoin in a minute');
+  });
+
   it('treats an abnormal close (1006) as a plain disconnect', () => {
     expect(closeMessage(1006, '')).toBe('disconnected from server');
   });
@@ -23,6 +27,6 @@ describe('closeMessage', () => {
   });
 
   it('falls back to a generic message when there is no reason', () => {
-    expect(closeMessage(1001)).toBe('disconnected from server');
+    expect(closeMessage(1000)).toBe('disconnected from server');
   });
 });
