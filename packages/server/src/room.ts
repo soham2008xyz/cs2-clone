@@ -276,7 +276,9 @@ export class Room {
   constructor(mapName: string, timings: Partial<RoomTimings> = {}, clock: TickClock = systemClock) {
     this.map = getMap(mapName);
     this.times = { ...DEFAULT_TIMINGS, ...timings };
-    this.loop = new FixedStepLoop(() => this.step(), clock);
+    this.loop = new FixedStepLoop(() => {
+      this.step();
+    }, clock);
   }
 
   /** Runs `step()` at TICK_RATE on a fixed timestep (see tickLoop.ts). Idempotent. */

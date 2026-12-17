@@ -11,7 +11,13 @@ export interface TickClock {
 export const systemClock: TickClock = {
   now: () => performance.now(),
   setInterval: (fn, ms) => setInterval(fn, ms),
-  clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
+  clearInterval: (handle) => {
+    clearInterval(handle as ReturnType<typeof setInterval>);
+  },
+};
+
+const logTickError = (err: unknown): void => {
+  console.error('[room] tick failed:', err); // one bad tick must not kill every room
 };
 
 /** How often the loop checks the clock. Well under one tick (16.7 ms) so ticks stay evenly spaced. */
@@ -27,16 +33,25 @@ export const MAX_CATCHUP_MS = 250;
  * from 1000 / 60.
  */
 export class FixedStepLoop {
+  private readonly tick: () => void;
+  private readonly clock: TickClock;
+  private readonly pollMs: number;
+  private readonly onError: (err: unknown) => void;
   private handle: unknown = null;
   private last = 0;
   private acc = 0;
 
   constructor(
-    private readonly tick: () => void,
-    private readonly clock: TickClock = systemClock,
-    private readonly pollMs = POLL_MS,
-    private readonly onError: (err: unknown) => void = (err) => console.error('[room] tick failed:', err),
-  ) {}
+    tick: () => void,
+    clock: TickClock = systemClock,
+    pollMs = POLL_MS,
+    onError: (err: unknown) => void = logTickError,
+  ) {
+    this.tick = tick;
+    this.clock = clock;
+    this.pollMs = pollMs;
+    this.onError = onError;
+  }
 
   get running(): boolean {
     return this.handle !== null;
@@ -46,7 +61,9 @@ export class FixedStepLoop {
     if (this.handle !== null) return;
     this.last = this.clock.now();
     this.acc = 0;
-    this.handle = this.clock.setInterval(() => this.poll(), this.pollMs);
+    this.handle = this.clock.setInterval(() => {
+      this.poll();
+    }, this.pollMs);
   }
 
   stop(): void {
