@@ -39,8 +39,11 @@ export class RoomCapError extends Error {
 
 /** Thrown by create() when the creator's IP already holds its cap of rooms no human has joined. */
 export class IdleRoomCapError extends Error {
-  constructor(readonly retryAfterSec: number) {
+  readonly retryAfterSec: number;
+
+  constructor(retryAfterSec: number) {
     super('too many empty rooms');
+    this.retryAfterSec = retryAfterSec;
     this.name = 'IdleRoomCapError';
   }
 }
@@ -68,7 +71,8 @@ export class RoomManager {
     this.maxRooms = maxRooms;
     this.sendLimits = sendLimits;
     this.maxIdleRoomsPerIp = idle.maxIdleRoomsPerIp ?? 0;
-    this.emptyRoomGraceMs = idle.emptyRoomGraceMs || REAP_GRACE_MS;
+    const grace = idle.emptyRoomGraceMs ?? 0;
+    this.emptyRoomGraceMs = grace > 0 ? grace : REAP_GRACE_MS; // 0 = off: same grace as joined rooms
     this.now = idle.now ?? (() => Date.now());
   }
 
