@@ -28,7 +28,9 @@ export async function shutdown(handle: ServerHandle, options: ShutdownOptions = 
   const drained = [...handle.wss.clients].map(
     (ws) =>
       new Promise<void>((resolve) => {
-        ws.once('close', () => resolve());
+        ws.once('close', () => {
+          resolve();
+        });
         ws.close(SHUTDOWN_CLOSE_CODE, SHUTDOWN_REASON);
       }),
   );
