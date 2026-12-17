@@ -54,37 +54,109 @@ export function resolveMeasurementId(value) {
   return id;
 }
 
+/** localStorage key and values shared with the game client (packages/client/src/analytics.ts). */
+export const CONSENT_KEY = 'cs2d:analytics';
+
 /**
- * gtag.js snippet for <head>. It loads nothing for visitors with Do Not Track or
- * Global Privacy Control on, sends a play_click event for "Play now" links
- * (data-cta), and carries the GA client ID over to the game's domain.
+ * gtag.js snippet for <head>. Opt-in: it loads GA only when the visitor turned
+ * on the footer switch (localStorage cs2d:analytics = 'on') and the browser
+ * sends neither Do Not Track nor Global Privacy Control. Once loaded it sends a
+ * play_click event for "Play now" links (data-cta) and carries the GA client ID
+ * over to the game's domain. It also wires the footer switch.
  */
 export function renderAnalytics(id, gameUrl) {
   if (!id) return '';
   const gameHost = new URL(gameUrl).hostname;
   return `    <script>
       (function () {
+        var KEY = '${CONSENT_KEY}';
+        var OFF = 'ga-disable-${id}';
         var n = navigator;
         var dnt = n.doNotTrack != null ? n.doNotTrack : window.doNotTrack != null ? window.doNotTrack : n.msDoNotTrack;
-        if (dnt === '1' || dnt === 'yes' || n.globalPrivacyControl === true) return;
-        var s = document.createElement('script');
-        s.async = true;
-        s.src = 'https://www.googletagmanager.com/gtag/js?id=${id}';
-        document.head.appendChild(s);
-        window.dataLayer = window.dataLayer || [];
-        function gtag() { dataLayer.push(arguments); }
-        gtag('js', new Date());
-        gtag('config', '${id}', {
-          allow_google_signals: false,
-          allow_ad_personalization_signals: false,
-          linker: { domains: [${JSON.stringify(gameHost)}] }
-        });
-        document.addEventListener('click', function (e) {
-          var a = e.target.closest && e.target.closest('a[data-cta]');
-          if (a) gtag('event', 'play_click', { location: a.getAttribute('data-cta') });
+        var refused = dnt === '1' || dnt === 'yes' || n.globalPrivacyControl === true;
+        var started = false;
+        function stored() {
+          try { return localStorage.getItem(KEY); } catch (e) { return null; }
+        }
+        function save(v) {
+          try { localStorage.setItem(KEY, v); } catch (e) {}
+        }
+        function gtag() { window.dataLayer.push(arguments); }
+        function start() {
+          window[OFF] = false;
+          if (started) return;
+          started = true;
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=${id}';
+          document.head.appendChild(s);
+          window.dataLayer = window.dataLayer || [];
+          gtag('js', new Date());
+          gtag('config', '${id}', {
+            allow_google_signals: false,
+            allow_ad_personalization_signals: false,
+            linker: { domains: [${JSON.stringify(gameHost)}] }
+          });
+          document.addEventListener('click', function (e) {
+            var a = e.target.closest && e.target.closest('a[data-cta]');
+            if (a && !window[OFF]) gtag('event', 'play_click', { location: a.getAttribute('data-cta') });
+          });
+        }
+        function stop() {
+          window[OFF] = true;
+          var parts = location.hostname.split('.');
+          document.cookie.split(';').forEach(function (c) {
+            var name = c.split('=')[0].trim();
+            if (name !== '_ga' && name.indexOf('_ga_') !== 0) return;
+            for (var i = 0; i <= parts.length - 1; i++) {
+              var d = i === parts.length - 1 ? '' : '; domain=.' + parts.slice(i).join('.');
+              document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + d;
+            }
+          });
+        }
+        if (!refused && stored() === 'on') start();
+        document.addEventListener('DOMContentLoaded', function () {
+          var box = document.getElementById('analytics-toggle');
+          var status = document.getElementById('analytics-status');
+          if (!box) return;
+          if (refused) {
+            box.checked = false;
+            box.disabled = true;
+            if (status) status.textContent = 'Off: your browser sends Do Not Track or Global Privacy Control.';
+            return;
+          }
+          box.checked = stored() === 'on';
+          box.addEventListener('change', function () {
+            save(box.checked ? 'on' : 'off');
+            if (box.checked) start(); else stop();
+          });
+          // Another tab changed the choice: follow it here too.
+          window.addEventListener('storage', function (e) {
+            if (e.key !== KEY && e.key !== null) return;
+            box.checked = e.key !== null && e.newValue === 'on';
+            if (box.checked) start(); else stop();
+          });
         });
       })();
     </script>`;
+}
+
+/** Footer privacy note with the analytics switch; a one-liner when GA is off in this build. */
+export function renderPrivacy(id) {
+  if (!id) return '      <p class="privacy">This page does not use analytics.</p>';
+  return `      <div class="privacy">
+        <label for="analytics-toggle">
+          <input type="checkbox" id="analytics-toggle" />
+          Share usage stats (Google Analytics)
+        </label>
+        <span id="analytics-status" aria-live="polite"></span>
+        <p>
+          Off unless you turn it on. When on, this page loads Google Analytics, which sets cookies and sends
+          Google page views and clicks on "Play now" so we can see how visitors find the game. Do Not Track or
+          Global Privacy Control keep it off. Your choice is saved in this browser; the game has its own switch
+          in its menu.
+        </p>
+      </div>`;
 }
 
 /** Returns [key, action] rows from the first markdown table under `## Controls`. */
@@ -128,9 +200,10 @@ export function renderControls(rows) {
     .join('\n');
 }
 
-export function renderPage(template, { gameUrl, repoUrl, siteUrl, controls, analytics = '' }) {
+export function renderPage(template, { gameUrl, repoUrl, siteUrl, controls, analytics = '', privacy = '' }) {
   const out = template
     .replace(/^\{\{ANALYTICS\}\}\n?/m, analytics ? `${analytics}\n` : '')
+    .replace(/^\{\{PRIVACY\}\}\n?/m, privacy ? `${privacy}\n` : '')
     .replaceAll('{{SITE_URL}}', escapeHtml(siteUrl))
     .replaceAll('{{GAME_URL}}', escapeHtml(gameUrl))
     .replaceAll('{{REPO_URL}}', escapeHtml(repoUrl))
@@ -155,6 +228,7 @@ export function build({ outDir = join(siteDir, 'dist'), env = process.env } = {}
     siteUrl,
     controls: renderControls(parseControls(readme)),
     analytics: renderAnalytics(gaId, gameUrl),
+    privacy: renderPrivacy(gaId),
   });
 
   rmSync(outDir, { recursive: true, force: true });

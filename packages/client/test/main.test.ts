@@ -83,4 +83,17 @@ describe('main', () => {
     expect(menu.resumeMenu).not.toHaveBeenCalled();
     expect(display('game')).toBe('block');
   });
+
+  it('starting twice creates one Phaser.Game (#133)', () => {
+    state.startCb!();
+    state.startCb!();
+    expect(state.games).toHaveLength(1);
+  });
+
+  it('can start again after returning to the menu', () => {
+    state.startCb!();
+    state.games[0].handlers['session:end']();
+    state.startCb!();
+    expect(state.games).toHaveLength(2);
+  });
 });

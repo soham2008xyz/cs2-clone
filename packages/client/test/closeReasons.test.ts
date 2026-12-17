@@ -6,8 +6,16 @@ describe('closeMessage', () => {
     expect(closeMessage(4004, 'room not found')).toBe('room not found');
   });
 
+  it('maps 4001 to a resumed-elsewhere message', () => {
+    expect(closeMessage(4001, 'resumed elsewhere')).toBe('this player was resumed in another tab');
+  });
+
   it('maps 4003 to "room full"', () => {
     expect(closeMessage(4003, 'room full')).toBe('room full');
+  });
+
+  it('maps 1001 (server shutdown) to a restart message', () => {
+    expect(closeMessage(1001, 'server restarting')).toBe('server is restarting, rejoin in a minute');
   });
 
   it('treats an abnormal close (1006) as a plain disconnect', () => {
@@ -19,6 +27,6 @@ describe('closeMessage', () => {
   });
 
   it('falls back to a generic message when there is no reason', () => {
-    expect(closeMessage(1001)).toBe('disconnected from server');
+    expect(closeMessage(1000)).toBe('disconnected from server');
   });
 });

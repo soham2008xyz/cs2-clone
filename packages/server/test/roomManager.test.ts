@@ -102,4 +102,12 @@ describe('RoomManager', () => {
     room.addPlayer(null, 'last');
     expect(manager.list().find((r) => r.code === meta.code)).toMatchObject({ players: 10, full: true });
   });
+
+  it('list() reports a room full only of bots as joinable (#129)', () => {
+    const meta = create();
+    const { room } = manager.get(meta.code)!;
+    room.addPlayer(null, 'A');
+    room.fillBots(5);
+    expect(manager.list().find((r) => r.code === meta.code)).toMatchObject({ players: 10, full: false });
+  });
 });

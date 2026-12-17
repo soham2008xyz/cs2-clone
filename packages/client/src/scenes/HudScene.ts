@@ -93,16 +93,18 @@ export class HudScene extends Phaser.Scene {
     this.scorePanel = this.add.container(0, 0).setVisible(false);
     this.matchEndPanel = this.add.container(0, 0).setVisible(false).setDepth(150);
 
-    this.input.keyboard!.on('keydown-B', () => {
+    const keyboard = this.input.keyboard;
+    if (!keyboard) throw new Error('HudScene needs keyboard input enabled');
+    keyboard.on('keydown-B', () => {
       if (!this.chatOpen) this.toggleBuy();
     });
-    this.input.keyboard!.on('keydown-TAB', (e: KeyboardEvent) => {
+    keyboard.on('keydown-TAB', (e: KeyboardEvent) => {
       e.preventDefault(); // always: keep browser focus in place, even while typing
       if (this.chatOpen) return;
       this.updateScoreboard();
       this.scorePanel.setVisible(true);
     });
-    this.input.keyboard!.on('keyup-TAB', () => this.scorePanel.setVisible(false));
+    keyboard.on('keyup-TAB', () => this.scorePanel.setVisible(false));
 
     this.game.events.on('hud:self', this.onSelf, this);
     this.game.events.on('hud:kill', this.onKill, this);

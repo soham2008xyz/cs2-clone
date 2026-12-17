@@ -1,4 +1,6 @@
 import { startServer } from './app.js';
+import { handleShutdownSignals } from './shutdown.js';
 
-const { port } = await startServer();
-console.log(`[server] http/ws listening on :${port}`);
+const handle = await startServer();
+console.log(`[server] http/ws listening on :${handle.port}`);
+handleShutdownSignals(handle);

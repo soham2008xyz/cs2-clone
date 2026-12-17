@@ -5,6 +5,7 @@ services:
     plan: free
     branch: main
     buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm start
+    # node directly, not npm start: npm does not pass SIGTERM on, so the graceful shutdown would never run
+    startCommand: node --import tsx packages/server/src/index.ts
     healthCheckPath: /rooms
-    autoDeploy: true
+    autoDeployTrigger: checksPass
