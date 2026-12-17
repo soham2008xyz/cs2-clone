@@ -277,7 +277,7 @@ export class Room {
 
   private readonly backpressure: SendBackpressure;
   /** Events from snapshots skipped for a slow reader, replayed with its next snapshot. */
-  private readonly heldEvents = new WeakMap<PlayerConn, Array<{ ev: GameEvent; to?: number; src?: number }>>();
+  private readonly heldEvents = new WeakMap<PlayerConn, { ev: GameEvent; to?: number; src?: number }[]>();
 
   constructor(mapName: string, timings: Partial<RoomTimings> = {}, sendLimits: SendBufferLimits = NO_SEND_LIMITS) {
     this.map = getMap(mapName);

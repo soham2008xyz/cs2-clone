@@ -159,7 +159,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
       socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy());
       return;
     }
-    socket.once('close', () => ipConns.release(ip));
+    socket.once('close', () => {
+      ipConns.release(ip);
+    });
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req);
     });
