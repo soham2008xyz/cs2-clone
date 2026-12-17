@@ -69,6 +69,12 @@ export class RoomManager {
     let code = genCode();
     while (this.rooms.has(code)) code = genCode();
     const room = new Room(map, timings, undefined, this.sendLimits, this.afkRounds);
+    if (backfillBots) {
+      // a dropped human's slot is held for the reconnect window; a bot takes it only once that runs out
+      room.onSlotExpired = (team) => {
+        if (room.phase !== 'waiting' && !room.isFull) room.addBot(team, botDifficulty);
+      };
+    }
     room.start();
     const meta: RoomMeta = { code, map, backfillBots, botDifficulty };
     this.rooms.set(code, { room, meta, createdAt: Date.now() });
@@ -87,12 +93,12 @@ export class RoomManager {
 
   /**
    * Stops and drops rooms with no human connections (empty or bots-only, e.g.
-   * after backfill replaced every leaver). The grace window keeps freshly
+   * after backfill replaced every leaver). Slots held for a resume count as human. The grace window keeps freshly
    * created rooms alive until their creator's websocket join lands.
    */
   reap(): void {
     for (const [code, { room, createdAt }] of this.rooms) {
-      const hasHuman = [...room.players.values()].some((p) => p.ws !== null);
+      const hasHuman = [...room.players.values()].some((p) => p.ws !== null || p.disconnectedAtTick !== undefined);
       if (!hasHuman && Date.now() - createdAt > REAP_GRACE_MS) {
         room.stop();
         this.rooms.delete(code);

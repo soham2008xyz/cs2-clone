@@ -6,6 +6,10 @@ describe('closeMessage', () => {
     expect(closeMessage(4004, 'room not found')).toBe('room not found');
   });
 
+  it('maps 4001 to a resumed-elsewhere message', () => {
+    expect(closeMessage(4001, 'resumed elsewhere')).toBe('this player was resumed in another tab');
+  });
+
   it('maps 4003 to "room full"', () => {
     expect(closeMessage(4003, 'room full')).toBe('room full');
   });

@@ -27,6 +27,7 @@ export interface JoinMsg {
   t: 'join';
   name: string;
   team?: TeamId; // omit = auto-balance
+  rt?: string; // resume token from an earlier `welcome`: reclaims that slot if it is still held
 }
 
 export interface BuyMsg {
@@ -147,6 +148,7 @@ export interface RosterEntry {
   k: number; // kills
   d: number; // deaths
   bot?: 1;
+  dc?: 1; // dropped: slot held for the reconnect grace window
 }
 
 export interface WelcomeMsg {
@@ -154,6 +156,7 @@ export interface WelcomeMsg {
   id: number;
   map: string;
   tick: number;
+  rt?: string; // resume token: send it back as `join.rt` after a drop to reclaim this slot (same id, team, money, K/D)
 }
 
 export interface RosterMsg {
@@ -181,6 +184,7 @@ export const decode = <T>(raw: string): T => JSON.parse(raw) as T;
 // ── Untrusted client input ───────────────────────────────────────────────────
 
 export const MAX_NAME_LEN = 64;
+export const MAX_RESUME_TOKEN_LEN = 64;
 export const MAX_CHAT_LEN = 1000;
 export const MAX_ITEM_LEN = 32;
 const BTN_MASK = Object.values(BTN).reduce((a, b) => a | b, 0);
@@ -199,8 +203,7 @@ export function validateClientMsg(v: unknown): ClientMsg | null {
   if (!isObj(v)) return null;
   switch (v.t) {
     case 'join':
-      if (!isStr(v.name, MAX_NAME_LEN) || (v.team !== undefined && !isTeam(v.team))) return null;
-      return v.team === undefined ? { t: 'join', name: v.name } : { t: 'join', name: v.name, team: v.team };
+      return validateJoin(v);
     case 'i':
       return validateInput(v);
     case 'buy':
@@ -231,6 +234,15 @@ function validateInput(v: Record<string, unknown>): InputMsg | null {
   if (v.w !== undefined) msg.w = v.w as number;
   if (v.k !== undefined) msg.k = v.k as number;
   if (v.sp !== undefined) msg.sp = v.sp as number;
+  return msg;
+}
+
+function validateJoin(v: Record<string, unknown>): JoinMsg | null {
+  if (!isStr(v.name, MAX_NAME_LEN) || (v.team !== undefined && !isTeam(v.team))) return null;
+  if (v.rt !== undefined && !isStr(v.rt, MAX_RESUME_TOKEN_LEN)) return null;
+  const msg: JoinMsg = { t: 'join', name: v.name };
+  if (v.team !== undefined) msg.team = v.team;
+  if (v.rt !== undefined) msg.rt = v.rt;
   return msg;
 }
 

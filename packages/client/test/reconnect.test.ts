@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { joinMessage, MAX_RECONNECT_ATTEMPTS, reconnectDelay, shouldReconnect } from '../src/net/reconnect.js';
 
 describe('shouldReconnect', () => {
-  it.each([4003, 4004, 4009, 1008])('gives up on deliberate server close %i', (code) => {
+  it.each([4001, 4003, 4004, 4009, 1008])('gives up on deliberate server close %i', (code) => {
     expect(shouldReconnect(code)).toBe(false);
   });
 
@@ -30,5 +30,10 @@ describe('joinMessage', () => {
   it('builds the join message from the session identity', () => {
     expect(joinMessage({ name: 'Me', team: 'CT' })).toEqual({ t: 'join', name: 'Me', team: 'CT' });
     expect(joinMessage({ name: 'Me' })).toEqual({ t: 'join', name: 'Me', team: undefined });
+  });
+
+  it('adds the resume token when there is one', () => {
+    expect(joinMessage({ name: 'Me', team: 'T' }, 'tok')).toEqual({ t: 'join', name: 'Me', team: 'T', rt: 'tok' });
+    expect(joinMessage({ name: 'Me', team: 'T' }, undefined)).toEqual({ t: 'join', name: 'Me', team: 'T' });
   });
 });
