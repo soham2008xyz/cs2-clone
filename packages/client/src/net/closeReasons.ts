@@ -4,6 +4,7 @@ const CLOSE_MESSAGES: Record<number, string> = {
   4001: 'this player was resumed in another tab',
   4003: 'room full',
   4004: 'room not found',
+  4009: 'kicked for being idle',
 };
 
 /** Browser-generated codes: no server involved. */

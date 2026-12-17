@@ -66,14 +66,16 @@ export class RoomManager {
   private readonly maxIdleRoomsPerIp: number;
   private readonly emptyRoomGraceMs: number;
   private readonly now: () => number;
+  private readonly afkRounds: number;
 
-  constructor(maxRooms = Infinity, sendLimits?: SendBufferLimits, idle: IdleRoomLimits = {}) {
+  constructor(maxRooms = Infinity, sendLimits?: SendBufferLimits, idle: IdleRoomLimits = {}, afkRounds = 0) {
     this.maxRooms = maxRooms;
     this.sendLimits = sendLimits;
     this.maxIdleRoomsPerIp = idle.maxIdleRoomsPerIp ?? 0;
     const grace = idle.emptyRoomGraceMs ?? 0;
     this.emptyRoomGraceMs = grace > 0 ? grace : REAP_GRACE_MS; // 0 = off: same grace as joined rooms
     this.now = idle.now ?? (() => Date.now());
+    this.afkRounds = afkRounds;
   }
 
   codes(): string[] {
@@ -95,7 +97,7 @@ export class RoomManager {
     if (this.rooms.size >= this.maxRooms) throw new RoomCapError();
     let code = genCode();
     while (this.rooms.has(code)) code = genCode();
-    const room = new Room(map, timings, undefined, this.sendLimits);
+    const room = new Room(map, timings, undefined, this.sendLimits, this.afkRounds);
     if (backfillBots) {
       // a dropped human's slot is held for the reconnect window; a bot takes it only once that runs out
       room.onSlotExpired = (team) => {

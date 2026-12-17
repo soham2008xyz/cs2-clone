@@ -15,6 +15,7 @@ describe('loadLimitsConfig', () => {
       maxConnsPerIp: 8,
       sendBufferBytes: 256 * 1024,
       sendBufferKickMs: 5000,
+      afkRounds: 2,
     });
   });
 
@@ -36,6 +37,7 @@ describe('loadLimitsConfig', () => {
         CS2D_MAX_CONNS_PER_IP: '6',
         CS2D_SEND_BUFFER_BYTES: '8',
         CS2D_SEND_BUFFER_KICK_MS: '9',
+        CS2D_AFK_ROUNDS: '0',
         RENDER: 'true',
       }),
     ).toEqual({
@@ -50,6 +52,7 @@ describe('loadLimitsConfig', () => {
       maxConnsPerIp: 6,
       sendBufferBytes: 8,
       sendBufferKickMs: 9,
+      afkRounds: 0,
     });
     expect(loadLimitsConfig({ CS2D_MAX_ROOMS: 'lots' }).maxRooms).toBe(50);
   });

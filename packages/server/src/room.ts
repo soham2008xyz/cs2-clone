@@ -103,6 +103,10 @@ const BOMB_ARMOR_PEN = 0.6;
 const DEFUSE_RADIUS = 56;
 /** Sub-pixel displacement below this counts as standing still (plant/defuse). */
 const MOVE_EPSILON = 0.01;
+/** Aim changes below this (radians) are not activity for AFK purposes. */
+const AFK_AIM_EPSILON = 0.001;
+/** Close code for a human kicked as AFK; the socket's close (disconnectPlayer) frees the slot at once. */
+export const AFK_CLOSE_CODE = 4009;
 
 /** Thrown by addPlayer when the room already holds MAX_PLAYERS_PER_ROOM (humans + bots). */
 export class RoomFullError extends Error {
@@ -289,15 +293,24 @@ export class Room {
   /** Events from snapshots skipped for a slow reader, replayed with its next snapshot. */
   private readonly heldEvents = new WeakMap<PlayerConn, { ev: GameEvent; to?: number; src?: number }[]>();
 
+  /** Full idle live rounds before a human is kicked (0 = off). */
+  private readonly afkRounds: number;
+  /** Per human: idle live rounds in a row, and whether the current live round still counts as idle. */
+  private readonly afk = new WeakMap<PlayerConn, { rounds: number; idleThisRound: boolean }>();
+  /** Humans closed as AFK: their close frees the slot at once, with no reconnect window. */
+  private readonly afkKicked = new WeakSet<PlayerConn>();
+
   constructor(
     mapName: string,
     timings: Partial<RoomTimings> = {},
     clock: TickClock = systemClock,
     sendLimits: SendBufferLimits = NO_SEND_LIMITS,
+    afkRounds = 0,
   ) {
     this.map = getMap(mapName);
     this.times = { ...DEFAULT_TIMINGS, ...timings };
     this.backpressure = new SendBackpressure(sendLimits);
+    this.afkRounds = afkRounds;
     this.loop = new FixedStepLoop(() => {
       this.step();
     }, clock);
@@ -457,6 +470,11 @@ export class Room {
   disconnectPlayer(id: number, ws: WebSocket | null): void {
     const p = this.players.get(id);
     if (!p || p.ws !== ws || p.disconnectedAtTick !== undefined) return;
+    if (this.afkKicked.has(p)) {
+      this.removePlayer(id);
+      this.onSlotExpired?.(p.team); // backfill now instead of after the grace window
+      return;
+    }
     if (this.phase === 'waiting' || this.bots.has(id) || !p.resumeToken) {
       this.removePlayer(id);
       return;
@@ -958,9 +976,28 @@ export class Room {
     }
 
     this.emit({ e: 'round_end', winner, reason });
+    this.countAfkRound();
     this.phase = 'round_end';
     this.phaseEndTick = this.tick + sec(this.times.roundEnd);
     this.broadcastRoster();
+  }
+
+  /**
+   * Called as a live round ends. Humans who were alive when it went live and changed no input
+   * since get one more idle round; at `afkRounds` the socket closes, and disconnectPlayer frees the slot.
+   */
+  private countAfkRound(): void {
+    if (this.afkRounds <= 0) return;
+    for (const p of this.players.values()) {
+      const state = this.afk.get(p);
+      if (!p.ws || !state?.idleThisRound) continue;
+      state.idleThisRound = false;
+      if (++state.rounds < this.afkRounds) continue;
+      state.rounds = 0;
+      this.afkKicked.add(p);
+      p.resumeToken = undefined; // a kick is not a dropped connection: no resume
+      p.ws.close(AFK_CLOSE_CODE, 'afk');
+    }
   }
 
   private afterRoundEnd(): void {
@@ -1305,6 +1342,7 @@ export class Room {
     } else if (this.phase === 'freeze' && this.tick >= this.phaseEndTick && !this.teamAwaitingReconnect()) {
       this.phase = 'live';
       this.liveStartTick = this.tick;
+      this.markAfkCandidates();
       this.phaseEndTick = this.tick + sec(this.times.round);
     } else if (this.phase === 'round_end' && this.tick >= this.phaseEndTick) {
       this.afterRoundEnd();
@@ -1362,11 +1400,29 @@ export class Room {
     this.givePistolLoadout(p);
   }
 
+  /** As a round goes live: connected humans who are alive start it as idle. Dead or spectating rounds never count. */
+  private markAfkCandidates(): void {
+    for (const p of this.players.values()) {
+      if (!p.ws || !p.alive) continue;
+      const state = this.afk.get(p) ?? { rounds: 0, idleThisRound: false };
+      state.idleThisRound = true;
+      this.afk.set(p, state);
+    }
+  }
+
   private applyInput(p: PlayerConn, input: InputMsg, canMove: boolean): void {
     p.lastSeq = input.s;
     if (input.k !== undefined) p.lastSeenTick = input.k;
     p.spectateId = Number.isInteger(input.sp) ? input.sp : undefined;
     if (!Number.isFinite(input.a)) input.a = p.aim; // reject NaN/Infinity aim (would poison grenade velocity / shot tracing)
+    // Clients send an input every tick; only a change in buttons, slot or aim is activity. Aim counts only
+    // while alive in live play: the client derives it from the camera, which moves on its own while
+    // spectating or settling on a new spawn.
+    const aimPlaying = p.alive && (this.phase === 'live' || this.phase === 'planted');
+    if (input.b !== p.buttons || input.w || (aimPlaying && Math.abs(input.a - p.aim) > AFK_AIM_EPSILON)) {
+      const state = this.afk.get(p);
+      if (state) Object.assign(state, { rounds: 0, idleThisRound: false });
+    }
     p.aim = input.a;
     if (p.alive) this.applyAliveInput(p, input, canMove);
     p.prevButtons = input.b;

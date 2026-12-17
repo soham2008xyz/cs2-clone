@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { joinMessage, MAX_RECONNECT_ATTEMPTS, reconnectDelay, shouldReconnect } from '../src/net/reconnect.js';
 
 describe('shouldReconnect', () => {
-  it.each([4001, 4003, 4004, 1008])('gives up on deliberate server close %i', (code) => {
+  it.each([4001, 4003, 4004, 4009, 1008])('gives up on deliberate server close %i', (code) => {
     expect(shouldReconnect(code)).toBe(false);
   });
 

@@ -10,6 +10,7 @@ const FINAL_CLOSE_CODES = new Set([
   4001, // resumed elsewhere: another tab took this slot, retrying would just take it back
   4003, // room full
   4004, // room not found
+  4009, // kicked as AFK; rejoining would take the slot right back
   1008, // rate limit exceeded
 ]);
 
