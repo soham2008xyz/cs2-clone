@@ -44,10 +44,13 @@ const REAP_GRACE_MS = 60000;
 export class RoomManager {
   private readonly rooms = new Map<string, { room: Room; meta: RoomMeta; createdAt: number }>();
 
-  constructor(
-    private readonly maxRooms = Infinity,
-    private readonly sendLimits?: SendBufferLimits,
-  ) {}
+  private readonly maxRooms: number;
+  private readonly sendLimits: SendBufferLimits | undefined;
+
+  constructor(maxRooms = Infinity, sendLimits?: SendBufferLimits) {
+    this.maxRooms = maxRooms;
+    this.sendLimits = sendLimits;
+  }
 
   codes(): string[] {
     return [...this.rooms.keys()];

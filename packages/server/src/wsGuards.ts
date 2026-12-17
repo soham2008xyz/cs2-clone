@@ -3,8 +3,11 @@ import type { WebSocket } from 'ws';
 /** Open websockets per client address. A cap of 0 means no limit. */
 export class IpConnectionCounter {
   private readonly counts = new Map<string, number>();
+  private readonly maxPerIp: number;
 
-  constructor(private readonly maxPerIp: number) {}
+  constructor(maxPerIp: number) {
+    this.maxPerIp = maxPerIp;
+  }
 
   /** Number of addresses holding at least one connection. */
   get size(): number {
@@ -34,12 +37,14 @@ export class IpConnectionCounter {
 export class Heartbeat {
   private readonly awaitingPong = new WeakSet<WebSocket>();
   private readonly timer: ReturnType<typeof setInterval> | null;
+  private readonly clients: () => Iterable<WebSocket>;
 
-  constructor(
-    private readonly clients: () => Iterable<WebSocket>,
-    intervalMs: number,
-  ) {
-    this.timer = intervalMs > 0 ? setInterval(() => this.sweep(), intervalMs) : null;
+  constructor(clients: () => Iterable<WebSocket>, intervalMs: number) {
+    this.clients = clients;
+    const sweep = (): void => {
+      this.sweep();
+    };
+    this.timer = intervalMs > 0 ? setInterval(sweep, intervalMs) : null;
   }
 
   track(ws: WebSocket): void {
@@ -76,11 +81,13 @@ export interface SendBufferLimits {
  */
 export class SendBackpressure {
   private readonly overSince = new WeakMap<WebSocket, number>();
+  private readonly limits: SendBufferLimits;
+  private readonly now: () => number;
 
-  constructor(
-    private readonly limits: SendBufferLimits,
-    private readonly now: () => number = Date.now,
-  ) {}
+  constructor(limits: SendBufferLimits, now: () => number = Date.now) {
+    this.limits = limits;
+    this.now = now;
+  }
 
   shouldSend(ws: WebSocket): boolean {
     if (this.limits.maxBytes <= 0 || ws.bufferedAmount <= this.limits.maxBytes) {

@@ -159,7 +159,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
       return;
     }
     socket.once('close', () => ipConns.release(ip));
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
   });
 
   wss.on('connection', (ws: WebSocket, req) => {
