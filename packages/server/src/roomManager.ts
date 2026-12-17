@@ -90,17 +90,7 @@ export class RoomManager {
    * dropping any rooms that are already reapable).
    */
   create(map: string, backfillBots: boolean, timings: Partial<RoomTimings> = {}, botDifficulty: BotDifficulty = 'normal', creatorIp?: string): RoomMeta {
-    if (creatorIp !== undefined && this.maxIdleRoomsPerIp > 0) {
-      let idle = this.idleRoomsOf(creatorIp);
-      if (idle.length >= this.maxIdleRoomsPerIp) {
-        this.reap();
-        idle = this.idleRoomsOf(creatorIp);
-      }
-      if (idle.length >= this.maxIdleRoomsPerIp) {
-        const oldest = Math.min(...idle.map((e) => e.createdAt));
-        throw new IdleRoomCapError(Math.max(1, Math.ceil((oldest + this.emptyRoomGraceMs - this.now()) / 1000)));
-      }
-    }
+    if (creatorIp !== undefined) this.checkIdleCap(creatorIp);
     if (this.rooms.size >= this.maxRooms) this.reap();
     if (this.rooms.size >= this.maxRooms) throw new RoomCapError();
     let code = genCode();
@@ -116,6 +106,20 @@ export class RoomManager {
     const meta: RoomMeta = { code, map, backfillBots, botDifficulty };
     this.rooms.set(code, { room, meta, createdAt: this.now(), creatorIp });
     return meta;
+  }
+
+  /** Throws IdleRoomCapError if `ip` holds its cap of never-joined rooms, after reaping any that are due. */
+  private checkIdleCap(ip: string): void {
+    if (this.maxIdleRoomsPerIp <= 0) return;
+    let idle = this.idleRoomsOf(ip);
+    if (idle.length >= this.maxIdleRoomsPerIp) {
+      this.reap();
+      idle = this.idleRoomsOf(ip);
+    }
+    if (idle.length >= this.maxIdleRoomsPerIp) {
+      const oldest = Math.min(...idle.map((e) => e.createdAt));
+      throw new IdleRoomCapError(Math.max(1, Math.ceil((oldest + this.emptyRoomGraceMs - this.now()) / 1000)));
+    }
   }
 
   /** Live rooms made from `ip` that no human has joined yet. */
