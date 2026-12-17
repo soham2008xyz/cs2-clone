@@ -114,8 +114,8 @@ function clearGaCookies(win: Window): void {
  */
 export function initPrivacyControl(id: string | null, win: Window = window): void {
   const doc = win.document;
-  const box = doc.getElementById('menu-analytics') as HTMLInputElement | null;
-  if (!box) return;
+  const box = doc.getElementById('menu-analytics');
+  if (!(box instanceof HTMLInputElement)) return;
   const status = doc.getElementById('menu-analytics-status');
   const say = (text: string) => {
     if (status) status.textContent = text;

@@ -122,9 +122,9 @@ test('build embeds GA with the default ID, tracks Play now clicks and links to t
     assert.ok(html.includes(JSON.stringify(new URL(DEFAULT_GAME_URL).hostname)), 'cross-domain linker');
     assert.ok(html.includes('doNotTrack'), 'honours Do Not Track');
     assert.ok(html.includes("'cs2d:analytics'"), 'honours the same consent flag as the game');
-    assert.match(html, /<footer[\s\S]*id="analytics-toggle"[\s\S]*<\/footer>/, 'switch sits in the footer');
-    assert.ok(!/id="analytics-toggle"[^>]*checked/.test(html), 'switch starts off');
-    assert.match(html, /<footer[\s\S]*Google Analytics[\s\S]*<\/footer>/, 'footer names the tool');
+    const footerHtml = html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
+    assert.ok(footerHtml.includes('<input type="checkbox" id="analytics-toggle" />'), 'unchecked switch in the footer');
+    assert.ok(footerHtml.includes('Google Analytics'), 'footer names the tool');
     assert.equal(html.match(/data-cta="/g)?.length, 3, 'every Play link is tagged');
     assert.ok(html.indexOf('gtag/js') < html.indexOf('</head>'));
   } finally {
@@ -149,13 +149,13 @@ test('build honours CS2D_GA_MEASUREMENT_ID, including "off"', () => {
 });
 
 test('renderPrivacy has an unchecked switch, a status line and a plain note', () => {
-  const html = renderPrivacy('G-TEST1234');
-  assert.match(html, /<input type="checkbox" id="analytics-toggle"/);
-  assert.ok(!/checked/.test(html));
-  assert.match(html, /<label for="analytics-toggle"/);
-  assert.match(html, /id="analytics-status"/);
-  assert.match(html, /cookies/);
-  assert.match(renderPrivacy(null), /does not use analytics/);
+  const footer = renderPrivacy('G-TEST1234');
+  assert.ok(footer.includes('<input type="checkbox" id="analytics-toggle" />'));
+  assert.ok(!footer.includes('checked'));
+  assert.ok(footer.includes('<label for="analytics-toggle">'));
+  assert.ok(footer.includes('id="analytics-status"'));
+  assert.ok(footer.includes('cookies'));
+  assert.ok(renderPrivacy(null).includes('does not use analytics'));
 });
 
 /**
@@ -186,11 +186,15 @@ function runAnalyticsSnippet(nav, win = {}, stored = 'on') {
     },
   };
   const status = { textContent: '' };
+  const elements = new Map([
+    ['analytics-toggle', box],
+    ['analytics-status', status],
+  ]);
   const document = {
     cookie: '',
     createElement: (tag) => ({ tag }),
     head: { appendChild: (el) => appended.push(el) },
-    getElementById: (id) => ({ 'analytics-toggle': box, 'analytics-status': status })[id] ?? null,
+    getElementById: (id) => elements.get(id) ?? null,
     addEventListener: (type, fn) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
   };
   const localStorage = {
