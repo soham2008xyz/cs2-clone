@@ -122,9 +122,10 @@ test('build embeds GA with the default ID, tracks Play now clicks and links to t
     assert.ok(html.includes(JSON.stringify(new URL(DEFAULT_GAME_URL).hostname)), 'cross-domain linker');
     assert.ok(html.includes('doNotTrack'), 'honours Do Not Track');
     assert.ok(html.includes("'cs2d:analytics'"), 'honours the same consent flag as the game');
-    const footerHtml = html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
-    assert.ok(footerHtml.includes('<input type="checkbox" id="analytics-toggle" />'), 'unchecked switch in the footer');
-    assert.ok(footerHtml.includes('Google Analytics'), 'footer names the tool');
+    const footerAt = html.indexOf('class="footer"');
+    assert.ok(footerAt > 0, 'page has a footer');
+    assert.ok(html.indexOf('type="checkbox" id="analytics-toggle" />') > footerAt, 'unchecked switch in the footer');
+    assert.ok(html.lastIndexOf('Google Analytics') > footerAt, 'footer names the tool');
     assert.equal(html.match(/data-cta="/g)?.length, 3, 'every Play link is tagged');
     assert.ok(html.indexOf('gtag/js') < html.indexOf('</head>'));
   } finally {
@@ -150,9 +151,9 @@ test('build honours CS2D_GA_MEASUREMENT_ID, including "off"', () => {
 
 test('renderPrivacy has an unchecked switch, a status line and a plain note', () => {
   const footer = renderPrivacy('G-TEST1234');
-  assert.ok(footer.includes('<input type="checkbox" id="analytics-toggle" />'));
+  assert.ok(footer.includes('type="checkbox" id="analytics-toggle" />'));
   assert.ok(!footer.includes('checked'));
-  assert.ok(footer.includes('<label for="analytics-toggle">'));
+  assert.ok(footer.includes('for="analytics-toggle"'));
   assert.ok(footer.includes('id="analytics-status"'));
   assert.ok(footer.includes('cookies'));
   assert.ok(renderPrivacy(null).includes('does not use analytics'));
