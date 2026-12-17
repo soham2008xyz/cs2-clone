@@ -299,6 +299,19 @@ describe('GameScene.create — welcome', () => {
     }
   });
 
+  it('saves the resume token even when it restarts for a map mismatch', () => {
+    const m = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v) });
+    try {
+      s.create();
+      s.conn.onWelcome({ t: 'welcome', id: 9, map: 'dust2', tick: 0, rt: 'tok-2' });
+      expect(s.game.events.payloads('session:restart')).toHaveLength(1);
+      expect(m.get('cs2d:rt:ABCD')).toBe('tok-2');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('rebuilds the game when the room runs a different map than the menu assumed', () => {
     s.create();
     s.conn.onWelcome({ t: 'welcome', id: 9, map: 'dust2', tick: 0 });

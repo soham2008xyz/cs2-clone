@@ -196,6 +196,7 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('Hud');
 
     this.conn.onWelcome = (msg) => {
+      saveResumeToken(session.roomCode, msg.rt); // before any restart, so the rebuilt scene reclaims this slot
       if (msg.map !== session.map) {
         // joined a room running a different map than the menu assumed:
         // fix the session and rebuild the whole game against the right map
@@ -205,7 +206,6 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       this.myId = msg.id;
-      saveResumeToken(session.roomCode, msg.rt);
       this.statusText.setVisible(false);
       if (session.entry) {
         // only now is the player admitted and the map authoritative; report each menu entry once

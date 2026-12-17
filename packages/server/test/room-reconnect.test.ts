@@ -156,6 +156,29 @@ describe('reconnect grace window', () => {
     }
   });
 
+  it('a takeover drops the old socket\'s queued inputs so the new client is not locked out', () => {
+    const { room, t } = midMatch();
+    room.handleInput(t.id, { t: 'i', s: 5000, b: 0, a: 0 }); // old client, long session
+    const next = fakeWs();
+    room.resumePlayer(next.ws, t.resumeToken!);
+    step(room);
+    expect(t.lastSeq).toBe(0);
+    room.handleInput(t.id, { t: 'i', s: 1, b: 0, a: 0.5 }); // new client counts from 1
+    step(room);
+    expect(t.lastSeq).toBe(1);
+    expect(t.aim).toBe(0.5);
+  });
+
+  it('gives the bomb to a T who returns during freeze when no T held it at round start', () => {
+    const { room, t, tWs } = midMatch();
+    room.disconnectPlayer(t.id, tWs.ws);
+    (room as unknown as { startRound(): void }).startRound(); // no connected T: no carrier
+    expect(room.bombInfo.mode).toBe('none');
+    room.resumePlayer(fakeWs().ws, t.resumeToken!);
+    expect(t.hasBomb).toBe(true);
+    expect(room.bombInfo.mode).toBe('carried');
+  });
+
   it('holds freeze time while a team has no connected players', () => {
     const { room, t, tWs } = midMatch();
     room.disconnectPlayer(t.id, tWs.ws);

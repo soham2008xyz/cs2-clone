@@ -425,7 +425,13 @@ export class Room {
     p.ws = ws;
     p.disconnectedAtTick = undefined;
     p.lastSeq = 0; // the new connection numbers its inputs from scratch
-    if (this.phase === 'freeze') p.alive = true; // already at spawn with this round's loadout
+    p.inputQueue = []; // the old socket's queued inputs would push lastSeq back up and lock the new client out
+    p.buttons = 0;
+    p.prevButtons = 0;
+    if (this.phase === 'freeze') {
+      p.alive = true; // already at spawn with this round's loadout
+      if (p.team === 'T' && this.bomb.mode === 'none') this.assignBomb(); // every T was away when the round started
+    }
     this.sendWelcome(p);
     this.broadcastRoster();
     return p;
