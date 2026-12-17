@@ -4,7 +4,9 @@ import {
   DEFAULT_GA_MEASUREMENT_ID,
   OPT_OUT_KEY,
   initAnalytics,
+  initPrivacyControl,
   resetAnalytics,
+  setAnalyticsConsent,
   resolveMeasurementId,
   track,
   trackMatchEnd,
@@ -15,11 +17,17 @@ import {
 
 type GaWindow = Window & { dataLayer?: IArguments[]; gtag?: unknown; doNotTrack?: string };
 
-function fakeWindow(nav: Record<string, unknown> = {}, stored: string | null = null): GaWindow {
+function fakeWindow(nav: Record<string, unknown> = {}, stored: string | null = 'on'): GaWindow {
+  const store = new Map<string, string>();
+  if (stored !== null) store.set(OPT_OUT_KEY, stored);
   return {
     navigator: nav,
     document,
-    localStorage: { getItem: (k: string) => (k === OPT_OUT_KEY ? stored : null) },
+    location: { hostname: 'play.example.com' },
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    },
   } as unknown as GaWindow;
 }
 
@@ -55,21 +63,113 @@ describe('resolveMeasurementId', () => {
 });
 
 describe('trackingAllowed', () => {
-  it('respects Do Not Track, Global Privacy Control and the local opt-out', () => {
-    expect(trackingAllowed(fakeWindow())).toBe(true);
-    expect(trackingAllowed(fakeWindow({ doNotTrack: '1' }))).toBe(false);
-    expect(trackingAllowed(fakeWindow({ globalPrivacyControl: true }))).toBe(false);
+  it('is off until the player opts in', () => {
+    expect(trackingAllowed(fakeWindow({}, null))).toBe(false);
+    expect(trackingAllowed(fakeWindow({}, 'yes'))).toBe(false);
     expect(trackingAllowed(fakeWindow({}, 'off'))).toBe(false);
+    expect(trackingAllowed(fakeWindow({}, 'on'))).toBe(true);
   });
 
-  it('still works when storage throws', () => {
+  it('Do Not Track and Global Privacy Control win over an opt-in', () => {
+    expect(trackingAllowed(fakeWindow({ doNotTrack: '1' }))).toBe(false);
+    expect(trackingAllowed(fakeWindow({ globalPrivacyControl: true }))).toBe(false);
+  });
+
+  it('stays off when storage throws', () => {
     const w = fakeWindow();
     (w as unknown as { localStorage: unknown }).localStorage = {
       getItem: () => {
         throw new Error('blocked');
       },
     };
-    expect(trackingAllowed(w)).toBe(true);
+    expect(trackingAllowed(w)).toBe(false);
+  });
+});
+
+describe('consent', () => {
+  it('loads nothing for a first-time visitor', () => {
+    const w = fakeWindow({}, null);
+    expect(initAnalytics('G-ABC1234', w)).toBe(false);
+    expect(w.dataLayer).toBeUndefined();
+    expect(document.head.querySelector('script')).toBeNull();
+  });
+
+  it('opting in saves the choice and loads GA at once', () => {
+    const w = fakeWindow({}, null);
+    setAnalyticsConsent(true, 'G-ABC1234', w);
+    expect(w.localStorage.getItem(OPT_OUT_KEY)).toBe('on');
+    expect(document.head.querySelectorAll('script')).toHaveLength(1);
+  });
+
+  it('opting out saves the choice, stops reports and clears GA cookies', () => {
+    const w = fakeWindow({}, null);
+    setAnalyticsConsent(true, 'G-ABC1234', w);
+    document.cookie = '_ga=GA1.1.123; path=/';
+    document.cookie = '_ga_ABC1234=GS1.1.456; path=/';
+    setAnalyticsConsent(false, 'G-ABC1234', w);
+    expect(w.localStorage.getItem(OPT_OUT_KEY)).toBe('off');
+    expect((w as unknown as Record<string, unknown>)['ga-disable-G-ABC1234']).toBe(true);
+    expect(document.cookie).not.toMatch(/_ga/);
+    track('after_opt_out');
+    expect(events(w)).toEqual([]);
+  });
+
+  it('opting back in within the same visit resumes reports without a second script', () => {
+    const w = fakeWindow({}, null);
+    setAnalyticsConsent(true, 'G-ABC1234', w);
+    setAnalyticsConsent(false, 'G-ABC1234', w);
+    setAnalyticsConsent(true, 'G-ABC1234', w);
+    expect((w as unknown as Record<string, unknown>)['ga-disable-G-ABC1234']).toBe(false);
+    expect(document.head.querySelectorAll('script')).toHaveLength(1);
+    track('back');
+    expect(events(w)).toEqual([['back', {}]]);
+  });
+});
+
+describe('initPrivacyControl', () => {
+  const html =
+    '<input type="checkbox" id="menu-analytics" /><span id="menu-analytics-status"></span>';
+  const box = () => document.getElementById('menu-analytics') as HTMLInputElement;
+  const status = () => document.getElementById('menu-analytics-status')!.textContent;
+
+  beforeEach(() => {
+    document.body.innerHTML = html;
+  });
+
+  it('starts unchecked and turns GA on and off from the switch', () => {
+    const w = fakeWindow({}, null);
+    initPrivacyControl('G-ABC1234', w);
+    expect(box().checked).toBe(false);
+    expect(box().disabled).toBe(false);
+    box().click();
+    expect(w.localStorage.getItem(OPT_OUT_KEY)).toBe('on');
+    expect(document.head.querySelectorAll('script')).toHaveLength(1);
+    box().click();
+    expect(w.localStorage.getItem(OPT_OUT_KEY)).toBe('off');
+  });
+
+  it('shows a saved opt-in as checked', () => {
+    initPrivacyControl('G-ABC1234', fakeWindow({}, 'on'));
+    expect(box().checked).toBe(true);
+  });
+
+  it('is locked off when the browser sends Do Not Track or GPC', () => {
+    initPrivacyControl('G-ABC1234', fakeWindow({ globalPrivacyControl: true }, 'on'));
+    expect(box().checked).toBe(false);
+    expect(box().disabled).toBe(true);
+    expect(status()).toMatch(/Do Not Track|Global Privacy Control/);
+  });
+
+  it('is locked off when the build has no analytics', () => {
+    initPrivacyControl(null, fakeWindow({}, 'on'));
+    expect(box().checked).toBe(false);
+    expect(box().disabled).toBe(true);
+    expect(status()).toMatch(/off in this build/);
+  });
+
+  it('does nothing when the menu has no switch', () => {
+    document.body.innerHTML = '';
+    expect(() => initPrivacyControl('G-ABC1234', fakeWindow())).not.toThrow();
   });
 });
 
@@ -119,5 +219,18 @@ describe('match events', () => {
       ['match_start', { method: 'join_code', map: 'mirage', mode: 'online' }],
       ['match_leave', { reason: 'error', duration_sec: 30 }],
     ]);
+  });
+});
+
+describe('menu markup', () => {
+  it('has the analytics switch, its status line and a privacy note', async () => {
+    const { default: html } = await import('../index.html?raw');
+    document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>'));
+    const box = document.getElementById('menu-analytics') as HTMLInputElement | null;
+    expect(box?.type).toBe('checkbox');
+    expect(box?.hasAttribute('checked')).toBe(false);
+    expect(document.querySelector('label[for="menu-analytics"]')).not.toBeNull();
+    expect(document.getElementById('menu-analytics-status')).not.toBeNull();
+    expect(document.getElementById('menu-privacy')?.textContent).toMatch(/Google Analytics/);
   });
 });
