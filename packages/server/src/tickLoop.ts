@@ -4,7 +4,9 @@ import { TICK_RATE } from '@cs2d/shared';
 export interface TickClock {
   /** Monotonic milliseconds. */
   now(): number;
+  // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
   setInterval(fn: () => void, ms: number): unknown;
+  // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
   clearInterval(handle: unknown): void;
 }
 
@@ -36,6 +38,7 @@ export class FixedStepLoop {
   private readonly tick: () => void;
   private readonly clock: TickClock;
   private readonly pollMs: number;
+  // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
   private readonly onError: (err: unknown) => void;
   private handle: unknown = null;
   private last = 0;
@@ -45,6 +48,7 @@ export class FixedStepLoop {
     tick: () => void,
     clock: TickClock = systemClock,
     pollMs = POLL_MS,
+    // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
     onError: (err: unknown) => void = logTickError,
   ) {
     this.tick = tick;
