@@ -320,6 +320,34 @@ export class Room {
     return this.players.size >= MAX_PLAYERS_PER_ROOM;
   }
 
+  get botCount(): number {
+    return this.bots.size;
+  }
+
+  /** True while a human can still get in: a free slot, or a bot to give one up. */
+  get hasHumanSlot(): boolean {
+    return !this.isFull || this.bots.size > 0;
+  }
+
+  /**
+   * Seats a human, replacing a bot when only bots fill the room. The bot comes from
+   * the requested team if it has one, else the larger team; dead bots go first.
+   * The human takes the evicted bot's team. Throws RoomFullError when no human slot is left.
+   */
+  addHuman(ws: WebSocket | null, name: string, requestedTeam?: TeamId): PlayerConn {
+    if (!this.isFull) return this.addPlayer(ws, name, requestedTeam);
+    const bots = [...this.players.values()].filter((p) => this.bots.has(p.id));
+    if (bots.length === 0) throw new RoomFullError();
+    const onTeam = (team: TeamId) => bots.filter((b) => b.team === team);
+    const larger: TeamId = this.teamPlayers('T').length >= this.teamPlayers('CT').length ? 'T' : 'CT';
+    let pool = requestedTeam === 'T' || requestedTeam === 'CT' ? onTeam(requestedTeam) : [];
+    if (pool.length === 0) pool = onTeam(larger);
+    if (pool.length === 0) pool = bots;
+    const victim = pool.find((b) => !b.alive) ?? pool[0];
+    this.removePlayer(victim.id); // drops the bomb if the bot had it
+    return this.addPlayer(ws, name, victim.team);
+  }
+
   /** Throws RoomFullError at the cap; callers on the wire check `isFull` first and close with 4003. */
   addPlayer(ws: WebSocket | null, name: string, requestedTeam?: TeamId): PlayerConn {
     if (this.isFull) throw new RoomFullError();
