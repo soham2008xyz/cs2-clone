@@ -114,6 +114,19 @@ describe('AFK kick', () => {
     expect(t.closes).toEqual(AFK);
   });
 
+  it('frees a kicked player\'s slot on close, with no reconnect window or resume', () => {
+    const { room, t, tp } = duel(1);
+    const token = tp.resumeToken!;
+    const expired: string[] = [];
+    room.onSlotExpired = (team) => expired.push(team);
+    playRounds(room, 1);
+    expect(t.closes).toEqual(AFK);
+    room.disconnectPlayer(tp.id, t.ws); // what app.ts does when the socket closes
+    expect(room.players.has(tp.id)).toBe(false);
+    expect(expired).toEqual(['T']); // the backfill hook runs now, not after the grace window
+    expect(room.resumePlayer(fakeWs().ws, token)).toBeNull();
+  });
+
   it('never kicks bots', () => {
     const room = new Room('testarena', FAST, undefined, undefined, 1);
     const ws = fakeWs();

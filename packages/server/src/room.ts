@@ -105,7 +105,7 @@ const DEFUSE_RADIUS = 56;
 const MOVE_EPSILON = 0.01;
 /** Aim changes below this (radians) are not activity for AFK purposes. */
 const AFK_AIM_EPSILON = 0.001;
-/** Close code for a human kicked as AFK; the socket's close handler removes the player. */
+/** Close code for a human kicked as AFK; the socket's close (disconnectPlayer) frees the slot at once. */
 export const AFK_CLOSE_CODE = 4009;
 
 /** Thrown by addPlayer when the room already holds MAX_PLAYERS_PER_ROOM (humans + bots). */
@@ -297,6 +297,8 @@ export class Room {
   private readonly afkRounds: number;
   /** Per human: idle live rounds in a row, and whether the current live round still counts as idle. */
   private readonly afk = new WeakMap<PlayerConn, { rounds: number; idleThisRound: boolean }>();
+  /** Humans closed as AFK: their close frees the slot at once, with no reconnect window. */
+  private readonly afkKicked = new WeakSet<PlayerConn>();
 
   constructor(
     mapName: string,
@@ -464,6 +466,11 @@ export class Room {
   disconnectPlayer(id: number, ws: WebSocket | null): void {
     const p = this.players.get(id);
     if (!p || p.ws !== ws || p.disconnectedAtTick !== undefined) return;
+    if (this.afkKicked.has(p)) {
+      this.removePlayer(id);
+      this.onSlotExpired?.(p.team); // backfill now instead of after the grace window
+      return;
+    }
     if (this.phase === 'waiting' || this.bots.has(id) || !p.resumeToken) {
       this.removePlayer(id);
       return;
@@ -973,7 +980,7 @@ export class Room {
 
   /**
    * Called as a live round ends. Humans who were alive when it went live and changed no input
-   * since get one more idle round; at `afkRounds` the socket closes and app.ts removes them.
+   * since get one more idle round; at `afkRounds` the socket closes, and disconnectPlayer frees the slot.
    */
   private countAfkRound(): void {
     if (this.afkRounds <= 0) return;
@@ -983,6 +990,8 @@ export class Room {
       state.idleThisRound = false;
       if (++state.rounds < this.afkRounds) continue;
       state.rounds = 0;
+      this.afkKicked.add(p);
+      p.resumeToken = undefined; // a kick is not a dropped connection: no resume
       p.ws.close(AFK_CLOSE_CODE, 'afk');
     }
   }
