@@ -32,6 +32,7 @@ export class Connection {
   connect(url: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<void> {
     return new Promise((resolve, reject) => {
       this.ws = new WebSocket(url);
+      let opened = false;
       // a dead host can leave the socket in CONNECTING for a long time
       const timer = setTimeout(() => {
         this.disconnect();
@@ -39,10 +40,14 @@ export class Connection {
       }, timeoutMs);
       this.ws.onopen = () => {
         clearTimeout(timer);
+        opened = true;
         resolve();
       };
       this.ws.onerror = () => {
         clearTimeout(timer);
+        if (opened) return; // an open socket's failure arrives as onClose
+        // the rejection is the one report of a failed handshake: drop the close that follows
+        this.disconnect();
         reject(new Error(`cannot reach ${url}`));
       };
       this.ws.onclose = (ev) => this.onClose(ev.code, ev.reason);

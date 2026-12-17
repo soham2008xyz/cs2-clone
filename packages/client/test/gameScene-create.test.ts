@@ -272,6 +272,27 @@ describe('GameScene.create — connection lifecycle', () => {
     expect(s.game.events.payloads('hud:ping')).toEqual([[60]]);
   });
 
+  it('rebuilds every entity when our own team changes, so teammates move out of the fogged enemy layer', () => {
+    s.create();
+    s.myId = 1;
+    s.myTeam = 'T';
+    const mate = { sprite: fakeObject(), label: fakeObject(), team: 'CT' as const };
+    const meEnt = { sprite: fakeObject(), label: fakeObject(), team: 'CT' as const };
+    (s as unknown as { entities: Map<number, unknown> }).entities = new Map<number, unknown>([
+      [1, meEnt],
+      [2, mate],
+    ]);
+    s.conn.onRoster({
+      players: [
+        { id: 1, name: 'Me', team: 'CT', k: 0, d: 0 },
+        { id: 2, name: 'Mate', team: 'CT', k: 0, d: 0 },
+      ],
+    });
+    expect(s.myTeam).toBe('CT');
+    expect((s as unknown as { entities: Map<number, unknown> }).entities.size).toBe(0);
+    expect(mate.sprite.calls.some((c) => c.method === 'destroy')).toBe(true);
+  });
+
   it('applies roster updates', () => {
     s.create();
     s.conn.onRoster({ players: [{ id: 1, name: 'Me', team: 'T', k: 0, d: 0 }] });
@@ -494,6 +515,15 @@ describe('GameScene — reconnect on a dropped connection', () => {
     expect(delay).toBe(3000);
     done();
     expect(s.game.events.emitted.find((e) => e.event === 'session:end')?.args).toEqual(['disconnected from server']);
+  });
+
+  it('a drop while a retry is already pending replaces it instead of adding a second timer', async () => {
+    await joined();
+    const timer = { remove: vi.fn() };
+    (s.time.delayedCall as Mock).mockReturnValueOnce(timer);
+    s.conn.onClose(1006, '');
+    s.conn.onClose(1006, '');
+    expect(timer.remove).toHaveBeenCalledWith(false);
   });
 
   it('a successful rejoin restores the full retry budget', async () => {

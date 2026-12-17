@@ -55,6 +55,18 @@ describe('Connection.connect', () => {
     await expect(p).rejects.toThrow('cannot reach ws://nope');
   });
 
+  it('reports a failed handshake once, through the rejection, not also as a close', async () => {
+    const conn = new Connection();
+    const onClose = vi.fn();
+    conn.onClose = onClose;
+    const p = conn.connect('ws://nope');
+    const sock = FakeSocket.last;
+    sock.onerror!();
+    sock.onclose?.({ code: 1006, reason: '' }); // browsers follow a failed handshake with a close
+    await expect(p).rejects.toThrow('cannot reach');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('gives up after the connect timeout, closing the socket quietly', async () => {
     vi.useFakeTimers();
     try {

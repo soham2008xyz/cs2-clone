@@ -329,6 +329,7 @@ export class GameScene extends Phaser.Scene {
       this.endSession(closeMessage(code, reason));
       return;
     }
+    this.reconnectTimer?.remove(false); // never two retries in flight
     this.reconnectAttempt++;
     // the server hands out a fresh player on rejoin: start prediction over
     this.predictor = new Predictor(this.map);
@@ -566,11 +567,14 @@ export class GameScene extends Phaser.Scene {
 
   private applyRoster(entries: RosterEntry[]): void {
     this.roster = new Map(entries.map((e) => [e.id, e]));
+    const previousTeam = this.myTeam;
     if (this.roster.has(this.myId)) this.myTeam = this.roster.get(this.myId)!.team;
+    // our side changed (team switch, or a rejoin landed elsewhere): friend/enemy layers flip for everyone
+    const sideChanged = this.myTeam !== previousTeam;
     for (const [id, e] of this.entities) {
       const entry = this.roster.get(id);
       // gone, or side-swapped: rebuild the entity with the right texture/layer
-      if (entry?.team !== e.team) {
+      if (sideChanged || entry?.team !== e.team) {
         e.sprite.destroy();
         e.label.destroy();
         this.entities.delete(id);
