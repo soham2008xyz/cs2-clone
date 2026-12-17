@@ -29,6 +29,7 @@ function createFailureMessage(err: unknown, fallback: string): string {
 
 const ACTION_BUTTON_IDS = ['menu-quickplay', 'menu-create', 'menu-join'];
 
+// eslint-disable-next-line no-unused-vars -- `code` and `map` name the callback's parameters in its type; core no-unused-vars misreads them
 function renderRooms(rooms: RoomListing[], onJoin: (code: string, map: string) => void, busy: boolean): void {
   const container = el('menu-rooms');
   container.replaceChildren();
