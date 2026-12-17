@@ -37,3 +37,34 @@ export async function shutdown(handle: ServerHandle, options: ShutdownOptions = 
   const closed = Promise.race([Promise.all(drained), wait(drainMs)]).then(() => handle.close());
   return Promise.race([closed.then(() => true), wait(timeoutMs).then(() => false)]);
 }
+
+interface SignalTarget {
+  on(signal: NodeJS.Signals, listener: (signal: NodeJS.Signals) => void): unknown;
+  exit(code: number): void;
+}
+
+/** Runs `shutdown()` on the first SIGTERM/SIGINT and exits 0; a second signal exits 1 at once. */
+export function handleShutdownSignals(handle: ServerHandle, proc: SignalTarget = process, options?: ShutdownOptions): void {
+  let stopping = false;
+  const onSignal = (signal: NodeJS.Signals): void => {
+    if (stopping) {
+      console.warn(`[server] ${signal} again, exiting now`);
+      proc.exit(1);
+      return;
+    }
+    stopping = true;
+    console.log(`[server] ${signal} received, shutting down`);
+    shutdown(handle, options).then(
+      (clean) => {
+        if (!clean) console.warn('[server] shutdown timed out, exiting anyway');
+        proc.exit(0);
+      },
+      (err: unknown) => {
+        console.error('[server] shutdown failed:', err);
+        proc.exit(1);
+      },
+    );
+  };
+  proc.on('SIGTERM', onSignal);
+  proc.on('SIGINT', onSignal);
+}

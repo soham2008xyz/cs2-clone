@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import type { ServerMsg } from '@cs2d/shared';
 import { startServer, type ServerHandle } from '../src/app.js';
-import { SHUTDOWN_CHAT, SHUTDOWN_CLOSE_CODE, SHUTDOWN_REASON, shutdown } from '../src/shutdown.js';
+import { EventEmitter } from 'node:events';
+import { SHUTDOWN_CHAT, SHUTDOWN_CLOSE_CODE, SHUTDOWN_REASON, handleShutdownSignals, shutdown } from '../src/shutdown.js';
 
 const INDEX = fileURLToPath(new URL('../src/index.ts', import.meta.url));
 const TSX = fileURLToPath(new URL('../../../node_modules/tsx/dist/loader.mjs', import.meta.url));
@@ -58,6 +59,52 @@ describe('shutdown()', () => {
       close: () => new Promise<void>(() => {}),
     } as unknown as ServerHandle;
     expect(await shutdown(handle, { timeoutMs: 20, drainMs: 0 })).toBe(false);
+  });
+});
+
+/** A stand-in for `process`: emits signals and records exit codes. */
+function fakeProcess() {
+  const emitter = new EventEmitter();
+  const exits: number[] = [];
+  return { emitter, exits, proc: { on: emitter.on.bind(emitter), exit: (code: number) => void exits.push(code) } };
+}
+
+const fakeHandle = (close: () => Promise<void>) =>
+  ({ manager: { codes: () => [] }, wss: { clients: new Set() }, close }) as unknown as ServerHandle;
+
+describe('handleShutdownSignals()', () => {
+  it.each(['SIGTERM', 'SIGINT'] as const)('exits 0 after a clean shutdown on %s', async (signal) => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { emitter, exits, proc } = fakeProcess();
+    handleShutdownSignals(fakeHandle(() => Promise.resolve()), proc, { drainMs: 0 });
+    emitter.emit(signal, signal);
+    await vi.waitFor(() => expect(exits).toEqual([0]));
+    vi.restoreAllMocks();
+  });
+
+  it('exits 0 when the shutdown times out', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { emitter, exits, proc } = fakeProcess();
+    handleShutdownSignals(fakeHandle(() => new Promise<void>(() => {})), proc, { drainMs: 0, timeoutMs: 10 });
+    emitter.emit('SIGTERM', 'SIGTERM');
+    await vi.waitFor(() => expect(exits).toEqual([0]));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('timed out'));
+    vi.restoreAllMocks();
+  });
+
+  it('exits 1 at once on a second signal, and 1 when close() throws', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { emitter, exits, proc } = fakeProcess();
+    handleShutdownSignals(fakeHandle(() => Promise.reject(new Error('boom'))), proc, { drainMs: 0 });
+    emitter.emit('SIGTERM', 'SIGTERM');
+    emitter.emit('SIGINT', 'SIGINT');
+    expect(exits).toEqual([1]); // second signal: immediate
+    await vi.waitFor(() => expect(exits).toEqual([1, 1]));
+    expect(error).toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });
 
