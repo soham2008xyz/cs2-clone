@@ -479,14 +479,19 @@ export class GameScene extends Phaser.Scene {
 
   private applyRoster(entries: RosterEntry[]): void {
     this.roster = new Map(entries.map((e) => [e.id, e]));
+    const prevTeam = this.myTeam;
     if (this.roster.has(this.myId)) this.myTeam = this.roster.get(this.myId)!.team;
+    // our side decides every entity's layer (friend vs fog-masked enemy), so a change rebuilds them all
+    const rebuildAll = this.myTeam !== prevTeam;
     for (const [id, e] of this.entities) {
       const entry = this.roster.get(id);
       // gone, or side-swapped: rebuild the entity with the right texture/layer
-      if (entry?.team !== e.team) {
+      if (rebuildAll || entry?.team !== e.team) {
         e.sprite.destroy();
         e.label.destroy();
         this.entities.delete(id);
+        // the camera follows this sprite: let updateCamera re-follow the rebuilt one
+        if (id === this.spectateTarget) this.spectateTarget = -1;
       }
     }
     this.game.events.emit('hud:roster', entries);
