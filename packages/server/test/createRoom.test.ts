@@ -5,8 +5,8 @@ import { RoomManager } from '../src/roomManager.js';
 
 describe('createRoomResponse', () => {
   const managers: RoomManager[] = [];
-  const setup = (maxRooms: number, burst: number) => {
-    const manager = new RoomManager(maxRooms);
+  const setup = (maxRooms: number, burst: number, maxIdleRoomsPerIp = 0) => {
+    const manager = new RoomManager(maxRooms, undefined, { maxIdleRoomsPerIp });
     managers.push(manager);
     const limiter = new KeyedRateLimiter(burst, 0.001);
     const call = (ip: string, body: unknown = {}) => createRoomResponse({ ip, manager, limiter, timings: {}, readBody: async () => body });
@@ -40,6 +40,17 @@ describe('createRoomResponse', () => {
     const full = await call('2.2.2.2');
     expect(full).toMatchObject({ status: 503, headers: { 'retry-after': '30' } });
     expect(manager.size).toBe(1);
+  });
+
+  it('returns 429 with Retry-After once an IP holds its cap of never-joined rooms, without affecting other IPs', async () => {
+    const { call, manager } = setup(50, 10, 2);
+    expect((await call('1.1.1.1')).status).toBe(200);
+    expect((await call('1.1.1.1')).status).toBe(200);
+    const capped = await call('1.1.1.1');
+    expect(capped).toMatchObject({ status: 429, body: { error: 'too many empty rooms; join one or wait for it to close' } });
+    expect(Number(capped.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+    expect(manager.size).toBe(2);
+    expect((await call('2.2.2.2')).status).toBe(200);
   });
 
   it('returns 400 when the body cannot be read', async () => {
