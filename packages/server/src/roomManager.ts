@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import type { BotDifficulty } from './bots/bot.js';
 import { Room, type RoomTimings } from './room.js';
+import type { SendBufferLimits } from './wsGuards.js';
 
 export interface RoomMeta {
   code: string;
@@ -43,7 +44,10 @@ const REAP_GRACE_MS = 60000;
 export class RoomManager {
   private readonly rooms = new Map<string, { room: Room; meta: RoomMeta; createdAt: number }>();
 
-  constructor(private readonly maxRooms = Infinity) {}
+  constructor(
+    private readonly maxRooms = Infinity,
+    private readonly sendLimits?: SendBufferLimits,
+  ) {}
 
   codes(): string[] {
     return [...this.rooms.keys()];
@@ -59,7 +63,7 @@ export class RoomManager {
     if (this.rooms.size >= this.maxRooms) throw new RoomCapError();
     let code = genCode();
     while (this.rooms.has(code)) code = genCode();
-    const room = new Room(map, timings);
+    const room = new Room(map, timings, this.sendLimits);
     room.start();
     const meta: RoomMeta = { code, map, backfillBots, botDifficulty };
     this.rooms.set(code, { room, meta, createdAt: Date.now() });

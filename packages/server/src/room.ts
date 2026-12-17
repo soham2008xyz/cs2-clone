@@ -1,4 +1,5 @@
 import type { WebSocket } from 'ws';
+import { SendBackpressure, type SendBufferLimits } from './wsGuards.js';
 import {
   applyArmor,
   BOMB_TIME,
@@ -272,9 +273,12 @@ export class Room {
 
   readonly times: RoomTimings;
 
-  constructor(mapName: string, timings: Partial<RoomTimings> = {}) {
+  private readonly backpressure: SendBackpressure;
+
+  constructor(mapName: string, timings: Partial<RoomTimings> = {}, sendLimits: SendBufferLimits = { maxBytes: 0, kickMs: 0 }) {
     this.map = getMap(mapName);
     this.times = { ...DEFAULT_TIMINGS, ...timings };
+    this.backpressure = new SendBackpressure(sendLimits);
   }
 
   start(): void {
@@ -1396,7 +1400,7 @@ export class Room {
     const events = this.events;
     this.events = [];
     for (const p of this.players.values()) {
-      if (!p.ws) continue;
+      if (!p.ws || !this.backpressure.shouldSend(p.ws)) continue; // slow reader: skip, the next snapshot is full state
       const vantages = this.vantagesFor(p);
       const enemies = [...this.players.values()]
         .filter((q) => q.team !== p.team)

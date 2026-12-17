@@ -10,6 +10,7 @@ import { ConnectionLimiter } from './connectionLimits.js';
 import { KeyedRateLimiter } from './rateLimit.js';
 import { loadLimitsConfig } from './limitsConfig.js';
 import { RoomManager } from './roomManager.js';
+import { Heartbeat, IpConnectionCounter } from './wsGuards.js';
 import { clientIp, parseRequestUrl, rawDataToString, resolveStaticFile, validDifficulty } from './serverUtils.js';
 
 const REAP_INTERVAL_MS = 30000;
@@ -107,7 +108,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
 
   const limits = loadLimitsConfig(env);
 
-  const manager = new RoomManager(limits.maxRooms);
+  const manager = new RoomManager(limits.maxRooms, { maxBytes: limits.sendBufferBytes, kickMs: limits.sendBufferKickMs });
   const createLimiter = new KeyedRateLimiter(limits.createBurst, limits.createPerMin / 60);
   const reapTimer = setInterval(() => {
     manager.reap();
@@ -145,7 +146,21 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     serveClient(clientDist, url.pathname, res);
   });
 
-  const wss = new WebSocketServer({ server: http, maxPayload: MAX_WS_BYTES });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_BYTES });
+  const heartbeat = new Heartbeat(() => wss.clients, limits.heartbeatMs);
+  const ipConns = new IpConnectionCounter(limits.maxConnsPerIp);
+
+  // Count sockets per address before the handshake; the raw socket's close frees the slot on every path.
+  http.on('upgrade', (req, socket, head) => {
+    const ip = clientIp(req, limits.trustedProxyHops);
+    if (!ipConns.tryAcquire(ip)) {
+      socket.on('error', () => socket.destroy());
+      socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    socket.once('close', () => ipConns.release(ip));
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  });
 
   wss.on('connection', (ws: WebSocket, req) => {
     // Register first: a protocol error (bad frame, oversized payload) must close this socket, not crash the process.
@@ -153,6 +168,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
       console.warn(`[ws] socket error: ${err.message}`);
       ws.terminate();
     });
+    heartbeat.track(ws);
 
     const code = parseRequestUrl(req.url).searchParams.get('room') ?? '';
     const entry = manager.get(code);
@@ -163,6 +179,12 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     const { room, meta } = entry;
     let playerId: number | null = null;
     let playerTeam: TeamId | null = null;
+    const joinTimer =
+      limits.joinTimeoutMs > 0
+        ? setTimeout(() => {
+            if (playerId === null) ws.close(4008, 'join timeout');
+          }, limits.joinTimeoutMs)
+        : undefined;
 
     const dispatch = (msg: ClientMsg): void => {
       if (msg.t === 'join' && playerId === null) {
@@ -173,6 +195,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
         const p = room.addPlayer(ws, msg.name, msg.team);
         playerId = p.id;
         playerTeam = p.team;
+        clearTimeout(joinTimer);
         console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);
       } else if (playerId === null) {
         return; // must join before anything else
@@ -213,6 +236,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     });
 
     ws.on('close', () => {
+      clearTimeout(joinTimer);
       if (playerId !== null) {
         const departedTeam = room.removePlayer(playerId);
         console.log(`[room ${meta.code}] #${playerId} left, ${room.players.size} online`);
@@ -225,6 +249,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
 
   const close = (): Promise<void> => {
     clearInterval(reapTimer);
+    heartbeat.stop();
     for (const code of manager.codes()) manager.get(code)?.room.stop();
     for (const client of wss.clients) client.terminate();
     return new Promise((resolveClose) => {
