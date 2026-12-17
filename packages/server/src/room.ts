@@ -1338,9 +1338,7 @@ export class Room {
     } else if (this.phase === 'freeze' && this.tick >= this.phaseEndTick && !this.teamAwaitingReconnect()) {
       this.phase = 'live';
       this.liveStartTick = this.tick;
-      for (const p of this.players.values()) {
-        if (p.ws && p.alive) this.afkState(p).idleThisRound = true; // dead or spectating rounds never count
-      }
+      this.markAfkCandidates();
       this.phaseEndTick = this.tick + sec(this.times.round);
     } else if (this.phase === 'round_end' && this.tick >= this.phaseEndTick) {
       this.afterRoundEnd();
@@ -1398,10 +1396,14 @@ export class Room {
     this.givePistolLoadout(p);
   }
 
-  private afkState(p: PlayerConn): { rounds: number; idleThisRound: boolean } {
-    let state = this.afk.get(p);
-    if (!state) this.afk.set(p, (state = { rounds: 0, idleThisRound: false }));
-    return state;
+  /** As a round goes live: connected humans who are alive start it as idle. Dead or spectating rounds never count. */
+  private markAfkCandidates(): void {
+    for (const p of this.players.values()) {
+      if (!p.ws || !p.alive) continue;
+      const state = this.afk.get(p) ?? { rounds: 0, idleThisRound: false };
+      state.idleThisRound = true;
+      this.afk.set(p, state);
+    }
   }
 
   private applyInput(p: PlayerConn, input: InputMsg, canMove: boolean): void {
