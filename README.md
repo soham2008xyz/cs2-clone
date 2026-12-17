@@ -107,6 +107,13 @@ The server caps what one client can use. Each cap has an env override:
 | Room creations per IP: burst / sustained per minute (`429` when over) | 10 / 6 | `CS2D_CREATE_BURST`, `CS2D_CREATE_PER_MIN` |
 | Players per room, bots included (join closes with code `4003`) | 10 | none |
 | Per-connection messages: inputs 120/s (burst 60), chat 3/s (burst 5), the rest 10/s | | none |
+| Open websockets per IP (the upgrade gets `429` when over) | 8 | `CS2D_MAX_CONNS_PER_IP` |
+| Heartbeat ping interval in ms; a socket that misses one pong is dropped | 10000 | `CS2D_HEARTBEAT_MS` |
+| Time to send `join` after connecting, in ms (closes with code `4008`) | 10000 | `CS2D_JOIN_TIMEOUT_MS` |
+| Send queue size in bytes above which snapshots are skipped | 262144 | `CS2D_SEND_BUFFER_BYTES` |
+| Time over that queue size before the socket is dropped, in ms | 5000 | `CS2D_SEND_BUFFER_KICK_MS` |
+
+Setting any of the last five to 0 turns it off.
 
 `x-forwarded-for` is read only when `CS2D_TRUSTED_PROXY_HOPS` is above 0. It defaults to 1 on Render (which sets `RENDER`) and 0 elsewhere.
 
