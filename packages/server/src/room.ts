@@ -278,6 +278,7 @@ export class Room {
 
   readonly times: RoomTimings;
   /** Called with the team when a held slot's grace window runs out (bot backfill hooks in here). */
+  // eslint-disable-next-line no-unused-vars -- `team` names a parameter in a function type, not a variable
   onSlotExpired: ((team: TeamId) => void) | null = null;
 
   constructor(mapName: string, timings: Partial<RoomTimings> = {}) {
