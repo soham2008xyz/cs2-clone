@@ -115,23 +115,94 @@ describe('static client', () => {
     }
   });
 
-  it('serves files with their MIME type and falls back to index.html for unknown paths', async () => {
+  it('serves files with their MIME type and falls back to index.html for extensionless paths', async () => {
     writeFileSync(join(clientDist, 'index.html'), '<h1>home</h1>');
     mkdirSync(join(clientDist, 'assets'));
     writeFileSync(join(clientDist, 'assets', 'app.js'), 'console.log(1)');
     writeFileSync(join(clientDist, 'blob.xyz'), 'data');
+    writeFileSync(join(clientDist, 'font.woff2'), 'f');
 
     const js = await fetch(`${base()}/assets/app.js`);
-    expect(js.headers.get('content-type')).toBe('text/javascript');
+    expect(js.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
     expect(await js.text()).toBe('console.log(1)');
 
     expect((await fetch(`${base()}/blob.xyz`)).headers.get('content-type')).toBe('application/octet-stream');
-    expect(await (await fetch(`${base()}/`)).text()).toBe('<h1>home</h1>');
+    expect((await fetch(`${base()}/font.woff2`)).headers.get('content-type')).toBe('font/woff2');
+    const home = await fetch(`${base()}/`);
+    expect(home.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await home.text()).toBe('<h1>home</h1>');
     expect(await (await fetch(`${base()}/some/spa/route`)).text()).toBe('<h1>home</h1>');
     expect(await (await fetch(`${base()}/assets`)).text()).toBe('<h1>home</h1>'); // a directory is not a file
   });
 
-  it('answers a ../ request line with the SPA index rather than a file outside dist', async () => {
+  it('answers 404, not the SPA shell, for a missing path with a file extension', async () => {
+    writeFileSync(join(clientDist, 'index.html'), '<h1>home</h1>');
+    const res = await fetch(`${base()}/assets/missing.js`);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('content-type')).not.toMatch(/html/);
+    expect((await fetch(`${base()}/assets/nope.png`)).status).toBe(404);
+  });
+
+  it('answers 405 with Allow for methods other than GET and HEAD', async () => {
+    writeFileSync(join(clientDist, 'index.html'), '<h1>home</h1>');
+    for (const method of ['DELETE', 'POST', 'PUT']) {
+      const res = await fetch(`${base()}/x`, { method });
+      expect(res.status).toBe(405);
+      expect(res.headers.get('allow')).toBe('GET, HEAD');
+    }
+  });
+
+  it('answers HEAD with headers and no body', async () => {
+    writeFileSync(join(clientDist, 'index.html'), '<h1>home</h1>');
+    const res = await fetch(`${base()}/`, { method: 'HEAD' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-length')).toBe('13');
+    expect(await res.text()).toBe('');
+  });
+
+  it('does not crash when index.html is missing, and still serves later requests', async () => {
+    const shell = await fetch(`${base()}/`);
+    expect(shell.status).toBe(503);
+    expect((await fetch(`${base()}/some/route`)).status).toBe(503);
+    expect((await fetch(`${base()}/rooms`)).status).toBe(200); // the process is still up
+  });
+
+  it('caches hashed assets for a year and makes the shell revalidate', async () => {
+    writeFileSync(join(clientDist, 'index.html'), '<h1>home</h1>');
+    mkdirSync(join(clientDist, 'assets'));
+    writeFileSync(join(clientDist, 'assets', 'index-AbC12_-9.js'), 'x');
+    writeFileSync(join(clientDist, 'assets', 'smoke.png'), 'p');
+
+    const hashed = await fetch(`${base()}/assets/index-AbC12_-9.js`);
+    expect(hashed.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(hashed.headers.get('etag')).toBeTruthy();
+    expect(hashed.headers.get('last-modified')).toBeTruthy();
+    // unhashed public/ sprites can change between deploys under the same name
+    expect((await fetch(`${base()}/assets/smoke.png`)).headers.get('cache-control')).toBe('no-cache');
+
+    const home = await fetch(`${base()}/`);
+    expect(home.headers.get('cache-control')).toBe('no-cache');
+    const etag = home.headers.get('etag')!;
+    const again = await fetch(`${base()}/`, { headers: { 'if-none-match': etag } });
+    expect(again.status).toBe(304);
+    expect(await again.text()).toBe('');
+  });
+
+  it('sends security headers with a CSP that allows the game, its websocket and Google Analytics', async () => {
+    writeFileSync(join(clientDist, 'index.html'), '<h1>home</h1>');
+    const res = await fetch(`${base()}/`);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('x-frame-options')).toBe('DENY');
+    expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+    expect(res.headers.get('strict-transport-security')).toMatch(/max-age=\d+/);
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).toMatch(/default-src 'self'/);
+    expect(csp).toMatch(/frame-ancestors 'none'/);
+    expect(csp).toMatch(/script-src 'self' https:\/\/www\.googletagmanager\.com/);
+    expect(csp).toMatch(/connect-src 'self' ws: wss: [^;]*https:\/\/\*\.google-analytics\.com/);
+  });
+
+  it('answers a ../ request line with 404 rather than a file outside dist', async () => {
     writeFileSync(join(clientDist, 'index.html'), '<h1>home</h1>');
     writeFileSync(join(clientDist, '..', 'cs2d-secret.txt'), 'secret');
     try {
@@ -144,7 +215,7 @@ describe('static client', () => {
         sock.on('close', () => resolve(data));
       });
       expect(body).not.toContain('secret');
-      expect(body).toContain('<h1>home</h1>');
+      expect(body).toMatch(/^HTTP\/1\.\d 404/);
     } finally {
       rmSync(join(clientDist, '..', 'cs2d-secret.txt'), { force: true });
     }
