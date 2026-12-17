@@ -59,7 +59,8 @@ export const SECURITY_HEADERS: OutgoingHttpHeaders = {
 
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 // Vite names bundle output `name-<8 char hash>.ext` under /assets; public/ files keep their names and may change.
-const HASHED_ASSET = /^\/assets\/(?:.+\/)?[^/]+-[\w-]{8}\.[a-z0-9]+$/i;
+const HASH_SUFFIX = /-[\w-]{8}\.[a-z0-9]+$/i;
+const isHashedAsset = (pathname: string): boolean => pathname.startsWith('/assets/') && HASH_SUFFIX.test(basename(pathname));
 
 function sendText(res: ServerResponse, status: number, body: string, headers: OutgoingHttpHeaders = {}): void {
   res.writeHead(status, { ...SECURITY_HEADERS, 'content-type': `text/plain${TEXT}`, 'cache-control': 'no-store', ...headers });
@@ -70,7 +71,8 @@ function sendText(res: ServerResponse, status: number, body: string, headers: Ou
 async function openFile(file: string): Promise<{ handle: FileHandle; size: number; mtime: Date } | null> {
   let handle: FileHandle;
   try {
-    handle = await open(file, 'r');
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- callers pass resolveStaticFile output, confined to clientDist
+    handle = await open(file, 'r'); // NOSONAR - path confined to clientDist by resolveStaticFile
   } catch {
     return null;
   }
@@ -80,8 +82,42 @@ async function openFile(file: string): Promise<{ handle: FileHandle; size: numbe
   } catch {
     // fall through to close
   }
-  await handle.close().catch(() => {});
+  await handle.close().catch(() => undefined);
   return null;
+}
+
+type Opened = NonNullable<Awaited<ReturnType<typeof openFile>>>;
+
+/** The file to send for `pathname`, or the error status to answer with. */
+async function resolveTarget(clientDist: string, pathname: string): Promise<{ file: string; opened: Opened; hashed: boolean } | 404 | 503> {
+  const candidate = resolveStaticFile(clientDist, pathname); // null if it escapes clientDist
+  const direct = candidate === null ? null : await openFile(candidate);
+  if (candidate !== null && direct) return { file: candidate, opened: direct, hashed: isHashedAsset(pathname) };
+  if (extname(pathname) !== '') return 404;
+  const shell = join(clientDist, 'index.html'); // SPA fallback
+  const opened = await openFile(shell);
+  return opened ? { file: shell, opened, hashed: false } : 503;
+}
+
+/** Sends an opened file: 304 on a matching ETag, headers only for HEAD, else the body. */
+async function sendFile(req: IncomingMessage, res: ServerResponse, file: string, { handle, size, mtime }: Opened, hashed: boolean): Promise<void> {
+  const etag = `W/"${size.toString(16)}-${mtime.getTime().toString(16)}"`;
+  const headers: OutgoingHttpHeaders = {
+    ...SECURITY_HEADERS,
+    'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    'cache-control': hashed ? IMMUTABLE : 'no-cache',
+    etag,
+    'last-modified': mtime.toUTCString(),
+  };
+  const notModified = req.headers['if-none-match'] === etag;
+  if (notModified || req.method === 'HEAD') {
+    await handle.close();
+    res.writeHead(notModified ? 304 : 200, notModified ? headers : { ...headers, 'content-length': size });
+    res.end();
+    return;
+  }
+  res.writeHead(200, { ...headers, 'content-length': size });
+  await pipeline(handle.createReadStream(), res); // closes the handle (autoClose) and destroys res on error
 }
 
 /**
@@ -94,44 +130,10 @@ export async function serveClient(clientDist: string, req: IncomingMessage, res:
     return;
   }
   try {
-    const candidate = resolveStaticFile(clientDist, pathname); // null if it escapes clientDist
-    let opened = candidate === null ? null : await openFile(candidate);
-    let file = candidate ?? '';
-    if (!opened) {
-      if (extname(pathname) !== '') {
-        sendText(res, 404, 'not found');
-        return;
-      }
-      file = join(clientDist, 'index.html'); // SPA fallback
-      opened = await openFile(file);
-      if (!opened) {
-        sendText(res, 503, 'client unavailable', { 'retry-after': '5' });
-        return;
-      }
-    }
-    const { handle, size, mtime } = opened;
-    const etag = `W/"${size.toString(16)}-${mtime.getTime().toString(16)}"`;
-    const headers: OutgoingHttpHeaders = {
-      ...SECURITY_HEADERS,
-      'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'cache-control': file === candidate && HASHED_ASSET.test(pathname) ? IMMUTABLE : 'no-cache',
-      etag,
-      'last-modified': mtime.toUTCString(),
-    };
-    if (req.headers['if-none-match'] === etag) {
-      await handle.close();
-      res.writeHead(304, headers);
-      res.end();
-      return;
-    }
-    if (req.method === 'HEAD') {
-      await handle.close();
-      res.writeHead(200, { ...headers, 'content-length': size });
-      res.end();
-      return;
-    }
-    res.writeHead(200, { ...headers, 'content-length': size });
-    await pipeline(handle.createReadStream(), res); // closes the handle (autoClose) and destroys res on error
+    const target = await resolveTarget(clientDist, pathname);
+    if (target === 404) sendText(res, 404, 'not found');
+    else if (target === 503) sendText(res, 503, 'client unavailable', { 'retry-after': '5' });
+    else await sendFile(req, res, target.file, target.opened, target.hashed);
   } catch (err) {
     console.warn(`[static] ${basename(pathname)}: ${(err as Error).message}`);
     if (!res.headersSent) sendText(res, 500, 'internal error');
