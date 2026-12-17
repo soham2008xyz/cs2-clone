@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_PLAYERS_PER_ROOM } from '@cs2d/shared';
 import { Room, RoomFullError } from '../src/room.js';
 
@@ -88,6 +88,28 @@ describe('room capacity', () => {
       room.addHuman(null, 'B', 'CT');
       expect(room.players.has(dead.id)).toBe(false);
       for (const b of bots) if (b !== dead) expect(room.players.has(b.id)).toBe(true);
+    });
+
+    it('mid-round, never replaces a team\'s last living player', () => {
+      const room = make();
+      for (let i = 0; i < 5; i++) room.addPlayer(null, `T${i}`, 'T');
+      for (let i = 0; i < 4; i++) room.addPlayer(null, `C${i}`, 'CT');
+      const lastCt = room.addBot('CT');
+      for (const p of room.players.values()) if (p.team === 'CT' && p !== lastCt) p.alive = false;
+      vi.spyOn(room, 'phase', 'get').mockReturnValue('live');
+      expect(room.hasHumanSlot).toBe(false);
+      expect(() => room.addHuman(null, 'B', 'CT')).toThrow(RoomFullError);
+      expect(room.players.has(lastCt.id)).toBe(true);
+    });
+
+    it('mid-round, replaces a living bot that still has a living teammate', () => {
+      const room = make();
+      room.addPlayer(null, 'A', 'T');
+      room.fillBots(5);
+      vi.spyOn(room, 'phase', 'get').mockReturnValue('live');
+      const b = room.addHuman(null, 'B', 'CT');
+      expect(b.alive).toBe(false); // late joiners wait dead
+      expect([...room.players.values()].filter((p) => p.team === 'CT' && p.alive)).toHaveLength(4);
     });
 
     it('passes the bomb on when the evicted bot carries it', () => {

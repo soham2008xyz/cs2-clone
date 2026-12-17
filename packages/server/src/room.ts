@@ -326,24 +326,35 @@ export class Room {
 
   /** True while a human can still get in: a free slot, or a bot to give one up. */
   get hasHumanSlot(): boolean {
-    return !this.isFull || this.bots.size > 0;
+    return !this.isFull || this.botToReplace() !== null;
   }
 
   /**
-   * Seats a human, replacing a bot when only bots fill the room. The bot comes from
-   * the requested team if it has one, else the larger team; dead bots go first.
-   * The human takes the evicted bot's team. Throws RoomFullError when no human slot is left.
+   * The bot a joining human replaces: from the requested team if it has one, else the
+   * larger team; dead bots first. Mid-round it never picks a team's last living player,
+   * since the joiner waits dead and that would end the round by elimination.
    */
-  addHuman(ws: WebSocket | null, name: string, requestedTeam?: TeamId): PlayerConn {
-    if (!this.isFull) return this.addPlayer(ws, name, requestedTeam);
-    const bots = [...this.players.values()].filter((p) => this.bots.has(p.id));
-    if (bots.length === 0) throw new RoomFullError();
+  private botToReplace(requestedTeam?: TeamId): PlayerConn | null {
+    const midRound = this.phase === 'live' || this.phase === 'planted';
+    const bots = [...this.players.values()].filter(
+      (p) => this.bots.has(p.id) && (!midRound || !p.alive || this.aliveCount(p.team) > 1),
+    );
     const onTeam = (team: TeamId) => bots.filter((b) => b.team === team);
     const larger: TeamId = this.teamPlayers('T').length >= this.teamPlayers('CT').length ? 'T' : 'CT';
     let pool = requestedTeam === 'T' || requestedTeam === 'CT' ? onTeam(requestedTeam) : [];
     if (pool.length === 0) pool = onTeam(larger);
     if (pool.length === 0) pool = bots;
-    const victim = pool.find((b) => !b.alive) ?? pool[0];
+    return pool.find((b) => !b.alive) ?? pool[0] ?? null;
+  }
+
+  /**
+   * Seats a human, replacing a bot (see botToReplace) when only bots fill the room.
+   * The human takes the replaced bot's team. Throws RoomFullError when no human slot is left.
+   */
+  addHuman(ws: WebSocket | null, name: string, requestedTeam?: TeamId): PlayerConn {
+    if (!this.isFull) return this.addPlayer(ws, name, requestedTeam);
+    const victim = this.botToReplace(requestedTeam);
+    if (!victim) throw new RoomFullError();
     this.removePlayer(victim.id); // drops the bomb if the bot had it
     return this.addPlayer(ws, name, victim.team);
   }
