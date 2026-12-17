@@ -1278,8 +1278,11 @@ export class Room {
     if (input.k !== undefined) p.lastSeenTick = input.k;
     p.spectateId = Number.isInteger(input.sp) ? input.sp : undefined;
     if (!Number.isFinite(input.a)) input.a = p.aim; // reject NaN/Infinity aim (would poison grenade velocity / shot tracing)
-    // Clients send an input every tick; only a change in buttons, slot or aim is activity.
-    if (input.b !== p.buttons || input.w || Math.abs(input.a - p.aim) > AFK_AIM_EPSILON) {
+    // Clients send an input every tick; only a change in buttons, slot or aim is activity. Aim counts only
+    // while alive in live play: the client derives it from the camera, which moves on its own while
+    // spectating or settling on a new spawn.
+    const aimPlaying = p.alive && (this.phase === 'live' || this.phase === 'planted');
+    if (input.b !== p.buttons || input.w || (aimPlaying && Math.abs(input.a - p.aim) > AFK_AIM_EPSILON)) {
       const state = this.afk.get(p);
       if (state) Object.assign(state, { rounds: 0, idleThisRound: false });
     }

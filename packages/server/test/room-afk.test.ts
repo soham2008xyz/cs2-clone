@@ -101,6 +101,19 @@ describe('AFK kick', () => {
     expect(ct.closes[0]).toEqual(AFK[0]); // a fake socket stays, so it is closed again each round
   });
 
+  it('ignores aim changes while dead or outside live play (the client camera moves them)', () => {
+    const { room, t, tp, ctp, send } = duel(1);
+    let i = 0;
+    playRounds(room, 1, () => {
+      i++;
+      if (room.phase === 'live' && tp.alive) tp.alive = false; // killed early; the camera now follows a teammate
+      const drifting = !tp.alive || room.phase === 'round_end'; // spectating, or the camera moving to the next spawn
+      send(tp, 0, drifting ? i * 0.1 : 0);
+      send(ctp);
+    });
+    expect(t.closes).toEqual(AFK);
+  });
+
   it('never kicks bots', () => {
     const room = new Room('testarena', FAST, undefined, 1);
     const ws = fakeWs();
