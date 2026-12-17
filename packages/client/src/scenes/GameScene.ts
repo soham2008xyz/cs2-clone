@@ -162,10 +162,15 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setZoom(1.25);
     this.cameras.main.centerOn(this.map.widthPx / 2, this.map.heightPx / 2);
 
-    this.keys = this.input.keyboard!.addKeys('W,A,S,D,SHIFT,R,E,G,ONE,TWO,THREE,FOUR') as GameScene['keys'];
+    const keyboard = this.input.keyboard;
+    if (!keyboard) throw new Error('GameScene needs keyboard input enabled');
+    // enableCapture = false: Phaser's capture calls preventDefault on these keys
+    // at window level, which stops them reaching the chat input (#127). None of
+    // them has a browser default the game needs to block.
+    this.keys = keyboard.addKeys('W,A,S,D,SHIFT,R,E,G,ONE,TWO,THREE,FOUR', false) as GameScene['keys'];
     // discrete hotkeys must not fire while the chat input has focus
     const hotkey = (key: string, fn: () => void): void => {
-      this.input.keyboard!.on(`keydown-${key}`, () => {
+      keyboard.on(`keydown-${key}`, () => {
         if (!this.chatOpen && !this.paused) fn();
       });
     };
@@ -567,17 +572,19 @@ export class GameScene extends Phaser.Scene {
 
   private applyRoster(entries: RosterEntry[]): void {
     this.roster = new Map(entries.map((e) => [e.id, e]));
-    const previousTeam = this.myTeam;
+    const prevTeam = this.myTeam;
     if (this.roster.has(this.myId)) this.myTeam = this.roster.get(this.myId)!.team;
-    // our side changed (team switch, or a rejoin landed elsewhere): friend/enemy layers flip for everyone
-    const sideChanged = this.myTeam !== previousTeam;
+    // our side decides every entity's layer (friend vs fog-masked enemy), so a change rebuilds them all
+    const rebuildAll = this.myTeam !== prevTeam;
     for (const [id, e] of this.entities) {
       const entry = this.roster.get(id);
       // gone, or side-swapped: rebuild the entity with the right texture/layer
-      if (sideChanged || entry?.team !== e.team) {
+      if (rebuildAll || entry?.team !== e.team) {
         e.sprite.destroy();
         e.label.destroy();
         this.entities.delete(id);
+        // the camera follows this sprite: let updateCamera re-follow the rebuilt one
+        if (id === this.spectateTarget) this.spectateTarget = -1;
       }
     }
     this.game.events.emit('hud:roster', entries);

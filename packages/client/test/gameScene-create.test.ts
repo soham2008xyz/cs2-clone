@@ -118,12 +118,17 @@ describe('GameScene.create — setup', () => {
   it('builds the world, wires input and launches the HUD', () => {
     s.create();
     expect(renderMap).toHaveBeenCalledTimes(1);
-    expect(s.input.keyboard.addKeys).toHaveBeenCalledWith(expect.stringContaining('W,A,S,D'));
+    expect(s.input.keyboard.addKeys).toHaveBeenCalledWith(expect.stringContaining('W,A,S,D'), false);
     expect(s.scene.launch).toHaveBeenCalledWith('Hud');
     expect(initChat).toHaveBeenCalledTimes(1);
     expect(s.statusText.calls.some((c) => c.method === 'setOrigin')).toBe(true);
     expect(s.conn.connect).toHaveBeenCalledWith('ws://h?room=ABCD');
     expect((window as unknown as { __scene: unknown }).__scene).toBe(s);
+  });
+
+  it('fails loudly when the scene has no keyboard plugin', () => {
+    (s.input as { keyboard: unknown }).keyboard = null;
+    expect(() => s.create()).toThrow('GameScene needs keyboard input enabled');
   });
 
   it('resets per-run input state because scene instances are reused on restart', () => {
