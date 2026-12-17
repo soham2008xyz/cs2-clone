@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { listMaps, parseClientMsg, type ClientMsg, type TeamId } from '@cs2d/shared';
+import { listMaps, parseClientMsg, type ClientMsg, type JoinMsg, type TeamId } from '@cs2d/shared';
 import { createRoomResponse } from './createRoom.js';
 import { ConnectionLimiter } from './connectionLimits.js';
 import { KeyedRateLimiter } from './rateLimit.js';
@@ -164,23 +164,28 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     let playerId: number | null = null;
     let playerTeam: TeamId | null = null;
 
+    /** A valid `rt` reclaims a held slot; otherwise this is a fresh player (if there is room). */
+    const join = (msg: JoinMsg): void => {
+      const resumed = msg.rt ? room.resumePlayer(ws, msg.rt) : null;
+      if (resumed) {
+        playerId = resumed.id;
+        playerTeam = resumed.team;
+        console.log(`[room ${meta.code}] ${resumed.name} resumed as ${resumed.team} (#${resumed.id})`);
+        return;
+      }
+      if (room.isFull) {
+        ws.close(4003, 'room full');
+        return;
+      }
+      const p = room.addPlayer(ws, msg.name, msg.team);
+      playerId = p.id;
+      playerTeam = p.team;
+      console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);
+    };
+
     const dispatch = (msg: ClientMsg): void => {
       if (msg.t === 'join' && playerId === null) {
-        const resumed = msg.rt ? room.resumePlayer(ws, msg.rt) : null;
-        if (resumed) {
-          playerId = resumed.id;
-          playerTeam = resumed.team;
-          console.log(`[room ${meta.code}] ${resumed.name} resumed as ${resumed.team} (#${resumed.id})`);
-          return;
-        }
-        if (room.isFull) {
-          ws.close(4003, 'room full');
-          return;
-        }
-        const p = room.addPlayer(ws, msg.name, msg.team);
-        playerId = p.id;
-        playerTeam = p.team;
-        console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);
+        join(msg);
       } else if (playerId === null) {
         return; // must join before anything else
       } else if (msg.t === 'i') {

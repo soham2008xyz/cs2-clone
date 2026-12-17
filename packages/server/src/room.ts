@@ -434,7 +434,7 @@ export class Room {
   /** Drop held slots whose grace window ran out. */
   private expireDisconnected(): void {
     const graceTicks = sec(this.times.reconnectGrace);
-    for (const p of [...this.players.values()]) {
+    for (const p of this.players.values()) {
       if (p.disconnectedAtTick === undefined || this.tick - p.disconnectedAtTick < graceTicks) continue;
       this.removePlayer(p.id);
       this.onSlotExpired?.(p.team);
@@ -920,7 +920,7 @@ export class Room {
     this.score = { T: 0, CT: 0 };
     this.streaks = { T: 0, CT: 0 };
     this.clearRoundWorld(); // also bumps fireVersion so bots repath
-    for (const p of [...this.players.values()]) {
+    for (const p of this.players.values()) {
       if (p.disconnectedAtTick !== undefined) this.removePlayer(p.id); // warmup holds no slots
       else this.visibility.forget(p.id);
     }

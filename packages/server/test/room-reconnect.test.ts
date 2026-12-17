@@ -106,7 +106,7 @@ describe('reconnect grace window', () => {
     const { room, t, tWs } = midMatch();
     const next = fakeWs();
     expect(room.resumePlayer(next.ws, t.resumeToken!)?.id).toBe(t.id);
-    expect(tWs.closed.length).toBe(1);
+    expect(tWs.closed).toHaveLength(1);
     room.disconnectPlayer(t.id, tWs.ws); // the stale socket's close must not drop the new one
     expect(t.ws).toBe(next.ws);
     expect(t.disconnectedAtTick).toBeUndefined();
