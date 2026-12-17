@@ -85,6 +85,7 @@ import {
 import { BotController, type BotDifficulty } from './bots/bot.js';
 import { LagCompensator } from './lagcomp.js';
 import { VisibilityMemory, type Sighting } from './visibility.js';
+import { FixedStepLoop, systemClock, type TickClock } from './tickLoop.js';
 
 const SNAPSHOT_EVERY = Math.round(TICK_RATE / SNAPSHOT_RATE);
 const NO_SEND_LIMITS: SendBufferLimits = { maxBytes: 0, kickMs: 0 };
@@ -267,7 +268,7 @@ export class Room {
   private nextBotName = 1;
 
   private nextId = 1;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly loop: FixedStepLoop;
   private readonly rng = mulberry32(0xc0ffee);
   private readonly lagComp = new LagCompensator();
   private events: Array<{ ev: GameEvent; to?: number; src?: number }> = [];
@@ -279,26 +280,27 @@ export class Room {
   /** Events from snapshots skipped for a slow reader, replayed with its next snapshot. */
   private readonly heldEvents = new WeakMap<PlayerConn, { ev: GameEvent; to?: number; src?: number }[]>();
 
-  constructor(mapName: string, timings: Partial<RoomTimings> = {}, sendLimits: SendBufferLimits = NO_SEND_LIMITS) {
+  constructor(
+    mapName: string,
+    timings: Partial<RoomTimings> = {},
+    clock: TickClock = systemClock,
+    sendLimits: SendBufferLimits = NO_SEND_LIMITS,
+  ) {
     this.map = getMap(mapName);
     this.times = { ...DEFAULT_TIMINGS, ...timings };
     this.backpressure = new SendBackpressure(sendLimits);
+    this.loop = new FixedStepLoop(() => {
+      this.step();
+    }, clock);
   }
 
+  /** Runs `step()` at TICK_RATE on a fixed timestep (see tickLoop.ts). Idempotent. */
   start(): void {
-    if (this.timer) return;
-    this.timer = setInterval(() => {
-      try {
-        this.step();
-      } catch (err) {
-        console.error('[room] tick failed:', err); // one bad tick must not kill every room
-      }
-    }, 1000 / TICK_RATE);
+    this.loop.start();
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    this.loop.stop();
   }
 
   // ── players ───────────────────────────────────────────────────────────────
