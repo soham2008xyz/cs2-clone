@@ -509,7 +509,7 @@ describe('GameScene — reconnect on a dropped connection', () => {
       delays.push(delay);
       const before = (s.time.delayedCall as Mock).mock.calls.length;
       retry();
-      await vi.waitFor(() => expect((s.time.delayedCall as Mock).mock.calls.length).toBe(before + 1));
+      await vi.waitFor(() => expect((s.time.delayedCall as Mock).mock.calls).toHaveLength(before + 1));
     }
     expect(delays[1]).toBeGreaterThan(delays[0]);
     expect(delays[2]).toBeGreaterThan(delays[1]);
