@@ -407,6 +407,32 @@ describe('connection guards', () => {
     }
   });
 
+  it('destroys a refused upgrade socket even if the client keeps its side open', async () => {
+    const { s, open } = await guarded({ CS2D_MAX_CONNS_PER_IP: '1' });
+    try {
+      const a = open();
+      await a.opened;
+      const net = await import('node:net');
+      const conns = () => new Promise<number>((resolve, reject) => s.http.getConnections((err, n) => (err ? reject(err) : resolve(n))));
+      const baseline = await conns(); // the open websocket, plus fetch's keep-alive from creating the room
+      // allowHalfOpen: the client never sends its own FIN, so only the server can free the socket
+      const sock = net.connect({ port: s.port, host: '127.0.0.1', allowHalfOpen: true }, () => {
+        sock.write('GET /?room=X HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+      });
+      let reply = '';
+      sock.on('data', (d) => (reply += d.toString()));
+      sock.on('end', () => {}); // keep our side open
+      try {
+        await vi.waitFor(() => expect(reply).toContain('429'));
+        await vi.waitFor(async () => expect(await conns()).toBe(baseline)); // the refused socket is gone server-side
+      } finally {
+        sock.destroy();
+      }
+    } finally {
+      await s.close();
+    }
+  });
+
   it('stops sending snapshots to a client whose send buffer is over the limit, then drops it', async () => {
     const { s, room, open } = await guarded({ CS2D_SEND_BUFFER_BYTES: '1000', CS2D_SEND_BUFFER_KICK_MS: '300' });
     try {
@@ -419,7 +445,7 @@ describe('connection guards', () => {
       await new Promise((r) => setTimeout(r, 50)); // let any snapshot already in flight land
       const before = c.msgs.filter((m) => m.t === 's').length;
       await new Promise((r) => setTimeout(r, 150)); // ~4 snapshot intervals
-      expect(c.msgs.filter((m) => m.t === 's').length).toBe(before);
+      expect(c.msgs.filter((m) => m.t === 's')).toHaveLength(before);
       expect(await c.closed).toBe(1006);
       await vi.waitFor(() => expect(room.players.size).toBe(0));
     } finally {
@@ -429,8 +455,14 @@ describe('connection guards', () => {
 });
 
 describe('startServer', () => {
-  it('rejects when the port is already taken', async () => {
-    await expect(startServer({ port: server.port, env: {}, clientDist })).rejects.toThrow(/EADDRINUSE/);
+  it('rejects when the port is already taken, leaving no timers behind', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await expect(startServer({ port: server.port, env: { CS2D_HEARTBEAT_MS: '1000' }, clientDist })).rejects.toThrow(/EADDRINUSE/);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reads the port from env when none is passed', async () => {

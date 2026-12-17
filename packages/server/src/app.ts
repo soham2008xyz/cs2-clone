@@ -155,7 +155,8 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     const ip = clientIp(req, limits.trustedProxyHops);
     if (!ipConns.tryAcquire(ip)) {
       socket.on('error', () => socket.destroy());
-      socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      // end() only half-closes; destroy once flushed so a client that keeps its side open cannot hold the socket
+      socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy());
       return;
     }
     socket.once('close', () => ipConns.release(ip));
@@ -266,6 +267,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     // ws re-emits the http server's errors on `wss`; handle both while binding so a taken port rejects instead of crashing
     const onStartError = (err: Error): void => {
       clearInterval(reapTimer);
+      heartbeat.stop();
       rejectStart(err);
     };
     http.once('error', onStartError);

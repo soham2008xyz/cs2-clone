@@ -87,6 +87,8 @@ import { LagCompensator } from './lagcomp.js';
 import { VisibilityMemory, type Sighting } from './visibility.js';
 
 const SNAPSHOT_EVERY = Math.round(TICK_RATE / SNAPSHOT_RATE);
+const NO_SEND_LIMITS: SendBufferLimits = { maxBytes: 0, kickMs: 0 };
+const MAX_HELD_EVENTS = 512; // a slow reader is dropped after a few seconds anyway; this bounds memory until then
 /** Inputs kept per player; sized to hold a full client catch-up burst (250 ms of frames). */
 const MAX_QUEUED_INPUTS = 16;
 /** Movement credit cap. Credit refills 1 per tick, so movement stays capped at tick rate; the cap lets a stalled client catch up. */
@@ -274,8 +276,10 @@ export class Room {
   readonly times: RoomTimings;
 
   private readonly backpressure: SendBackpressure;
+  /** Events from snapshots skipped for a slow reader, replayed with its next snapshot. */
+  private readonly heldEvents = new WeakMap<PlayerConn, Array<{ ev: GameEvent; to?: number; src?: number }>>();
 
-  constructor(mapName: string, timings: Partial<RoomTimings> = {}, sendLimits: SendBufferLimits = { maxBytes: 0, kickMs: 0 }) {
+  constructor(mapName: string, timings: Partial<RoomTimings> = {}, sendLimits: SendBufferLimits = NO_SEND_LIMITS) {
     this.map = getMap(mapName);
     this.times = { ...DEFAULT_TIMINGS, ...timings };
     this.backpressure = new SendBackpressure(sendLimits);
@@ -1400,7 +1404,15 @@ export class Room {
     const events = this.events;
     this.events = [];
     for (const p of this.players.values()) {
-      if (!p.ws || !this.backpressure.shouldSend(p.ws)) continue; // slow reader: skip, the next snapshot is full state
+      if (!p.ws) continue;
+      if (!this.backpressure.shouldSend(p.ws)) {
+        // slow reader: skip, the next snapshot is full state; keep its one-shot events (capped) for then
+        const held = [...(this.heldEvents.get(p) ?? []), ...events];
+        this.heldEvents.set(p, held.slice(-MAX_HELD_EVENTS));
+        continue;
+      }
+      const pending = this.heldEvents.get(p);
+      this.heldEvents.delete(p);
       const vantages = this.vantagesFor(p);
       const enemies = [...this.players.values()]
         .filter((q) => q.team !== p.team)
@@ -1411,7 +1423,7 @@ export class Room {
       const items = this.visibleItemsFor(vantages, allItems, smokes);
       const nades = this.visibleNadesFor(p, vantages, allNades, smokes);
       const bombVisible = this.bomb.mode !== 'dropped' || p.team === 'T' || canSeeBody(vantages, this.bomb.pos, this.map, smokes);
-      const ev = this.eventsFor(p, events, seen);
+      const ev = this.eventsFor(p, pending ? [...pending, ...events] : events, seen);
       p.ws.send(
         encode({
           t: 's',
