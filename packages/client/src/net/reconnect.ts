@@ -9,6 +9,7 @@ export const MAX_RECONNECT_ATTEMPTS = RECONNECT_DELAYS_MS.length;
 const FINAL_CLOSE_CODES = new Set([
   4003, // room full
   4004, // room not found
+  4009, // kicked as AFK; rejoining would take the slot right back
   1008, // rate limit exceeded
 ]);
 
