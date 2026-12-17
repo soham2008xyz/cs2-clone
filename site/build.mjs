@@ -130,6 +130,12 @@ export function renderAnalytics(id, gameUrl) {
             save(box.checked ? 'on' : 'off');
             if (box.checked) start(); else stop();
           });
+          // Another tab changed the choice: follow it here too.
+          window.addEventListener('storage', function (e) {
+            if (e.key !== KEY && e.key !== null) return;
+            box.checked = e.key !== null && e.newValue === 'on';
+            if (box.checked) start(); else stop();
+          });
         });
       })();
     </script>`;

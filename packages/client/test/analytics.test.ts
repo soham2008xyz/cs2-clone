@@ -24,6 +24,10 @@ function fakeWindow(nav: Record<string, unknown> = {}, stored: string | null = '
     navigator: nav,
     document,
     location: { hostname: 'play.example.com' },
+    listeners: new Map<string, (e: unknown) => void>(),
+    addEventListener(type: string, fn: (e: unknown) => void) {
+      (this as unknown as { listeners: Map<string, (e: unknown) => void> }).listeners.set(type, fn);
+    },
     localStorage: {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => void store.set(k, v),
@@ -146,6 +150,26 @@ describe('initPrivacyControl', () => {
     expect(document.head.querySelectorAll('script')).toHaveLength(1);
     box().click();
     expect(w.localStorage.getItem(OPT_OUT_KEY)).toBe('off');
+  });
+
+  it('follows a choice made in another tab', () => {
+    const w = fakeWindow({}, 'on');
+    initPrivacyControl('G-ABC1234', w);
+    initAnalytics('G-ABC1234', w);
+    const fire = (newValue: string | null) =>
+      (w as unknown as { listeners: Map<string, (e: unknown) => void> }).listeners.get('storage')!({
+        key: OPT_OUT_KEY,
+        newValue,
+      });
+    fire('off');
+    expect(box().checked).toBe(false);
+    expect((w as unknown as Record<string, unknown>)['ga-disable-G-ABC1234']).toBe(true);
+    track('after_other_tab_opt_out');
+    expect(events(w)).toEqual([]);
+    fire('on');
+    expect(box().checked).toBe(true);
+    track('back');
+    expect(events(w)).toEqual([['back', {}]]);
   });
 
   it('shows a saved opt-in as checked', () => {

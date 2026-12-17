@@ -75,6 +75,11 @@ export function setAnalyticsConsent(on: boolean, id: string | null, win: Window 
   } catch {
     // storage blocked: the choice lasts for this visit only
   }
+  applyConsent(on, id, win);
+}
+
+/** Starts, pauses or resumes GA for a choice already saved (here or in another tab). */
+function applyConsent(on: boolean, id: string | null, win: Window): void {
   const w = win as Window & Record<string, unknown>;
   if (on) {
     if (id) w[`ga-disable-${id}`] = false;
@@ -126,6 +131,13 @@ export function initPrivacyControl(id: string | null, win: Window = window): voi
   say('');
   box.addEventListener('change', () => {
     setAnalyticsConsent(box.checked, id, win);
+  });
+  // Another tab changed the choice: follow it here too.
+  win.addEventListener('storage', (e: StorageEvent) => {
+    if (e.key !== OPT_OUT_KEY && e.key !== null) return; // null: storage was cleared
+    const on = e.newValue === 'on' && e.key !== null;
+    box.checked = on;
+    applyConsent(on, id, win);
   });
 }
 

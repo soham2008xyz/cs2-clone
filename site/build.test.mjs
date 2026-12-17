@@ -197,11 +197,25 @@ function runAnalyticsSnippet(nav, win = {}, stored = 'on') {
     getItem: (k) => store.get(k) ?? null,
     setItem: (k, v) => store.set(k, String(v)),
   };
-  const context = { navigator: nav, document, localStorage, location: { hostname: 'site.example.com' }, Date, ...win };
+  const winListeners = new Map();
+  const context = {
+    navigator: nav,
+    document,
+    localStorage,
+    location: { hostname: 'site.example.com' },
+    Date,
+    addEventListener: (type, fn) => winListeners.set(type, fn),
+    ...win,
+  };
   context.window = context;
   runInNewContext(code, context);
   const ready = () => (listeners.get('DOMContentLoaded') ?? []).forEach((fn) => fn());
-  return { appended, listeners, context, store, box, status, ready, get dataLayer() { return context.dataLayer; } };
+  const otherTab = (newValue) => {
+    if (newValue == null) store.delete('cs2d:analytics');
+    else store.set('cs2d:analytics', newValue);
+    winListeners.get('storage')?.({ key: 'cs2d:analytics', newValue });
+  };
+  return { appended, listeners, context, store, box, status, ready, otherTab, get dataLayer() { return context.dataLayer; } };
 }
 
 test('analytics snippet loads nothing until the visitor opts in', () => {
@@ -262,6 +276,19 @@ test('footer switch turns analytics on and off and saves the choice', () => {
   assert.equal(r.store.get('cs2d:analytics'), 'off');
   assert.equal(r.context['ga-disable-G-TEST1234'], true, 'gtag.js told to stop sending');
   r.box.toggle(true);
+  assert.equal(r.context['ga-disable-G-TEST1234'], false);
+  assert.equal(r.appended.length, 1, 'no second script');
+});
+
+test('footer switch follows a choice made in another tab', () => {
+  const r = runAnalyticsSnippet({}, {}, 'on');
+  r.ready();
+  assert.equal(r.box.checked, true);
+  r.otherTab('off');
+  assert.equal(r.box.checked, false, 'switch shows the new choice');
+  assert.equal(r.context['ga-disable-G-TEST1234'], true, 'gtag.js told to stop sending');
+  r.otherTab('on');
+  assert.equal(r.box.checked, true);
   assert.equal(r.context['ga-disable-G-TEST1234'], false);
   assert.equal(r.appended.length, 1, 'no second script');
 });
