@@ -326,6 +326,26 @@ main {
   font-size: 0.85rem;
 }
 
+.privacy {
+  margin-top: 1rem;
+}
+
+.privacy label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
+.privacy p {
+  margin: 0.4rem 0 0;
+  max-width: 70ch;
+}
+
+#analytics-status {
+  margin-left: 0.6rem;
+}
+
 @media (width <= 860px) {
   .hero,
   .how {

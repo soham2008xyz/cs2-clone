@@ -126,6 +126,19 @@
         min-height: 16px;
         margin-top: 8px;
       }
+      #menu-privacy summary {
+        font-size: 11px;
+        color: #999;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        cursor: pointer;
+      }
+      #menu .privacy-note {
+        font-size: 11px;
+        color: #999;
+        line-height: 1.4;
+        margin: 6px 0 0;
+      }
       #menu-rooms {
         max-height: 130px;
         overflow-y: auto;
@@ -291,6 +304,23 @@
         <section id="menu-rooms" aria-labelledby="menu-rooms-label"><div id="menu-rooms-empty">No open rooms — create one!</div></section>
 
         <div id="menu-error"></div>
+
+        <hr />
+
+        <details id="menu-privacy">
+          <summary>Privacy</summary>
+          <div class="checkbox-row">
+            <input type="checkbox" id="menu-analytics" />
+            <label for="menu-analytics" style="margin:0">Share usage stats (Google Analytics)</label>
+          </div>
+          <div id="menu-analytics-status" class="privacy-note" aria-live="polite"></div>
+          <p class="privacy-note">
+            Off unless you turn it on. When on, the game loads Google Analytics, which sets cookies and sends
+            Google page views and match events (map, mode, result, length) so we can see how the game is used.
+            It never sends your name, chat or room codes. Do Not Track or Global Privacy Control keep it off.
+            Your choice is saved in this browser.
+          </p>
+        </details>
       </div>
     </div>
 

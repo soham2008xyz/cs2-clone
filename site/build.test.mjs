@@ -15,6 +15,7 @@ import {
   renderAnalytics,
   renderKey,
   renderPage,
+  renderPrivacy,
   resolveMeasurementId,
 } from './build.mjs';
 
@@ -120,6 +121,11 @@ test('build embeds GA with the default ID, tracks Play now clicks and links to t
     assert.ok(html.includes(`gtag('config', '${DEFAULT_GA_MEASUREMENT_ID}'`));
     assert.ok(html.includes(JSON.stringify(new URL(DEFAULT_GAME_URL).hostname)), 'cross-domain linker');
     assert.ok(html.includes('doNotTrack'), 'honours Do Not Track');
+    assert.ok(html.includes("'cs2d:analytics'"), 'honours the same consent flag as the game');
+    const footerAt = html.indexOf('class="footer"');
+    assert.ok(footerAt > 0, 'page has a footer');
+    assert.ok(html.indexOf('type="checkbox" id="analytics-toggle" />') > footerAt, 'unchecked switch in the footer');
+    assert.ok(html.lastIndexOf('Google Analytics') > footerAt, 'footer names the tool');
     assert.equal(html.match(/data-cta="/g)?.length, 3, 'every Play link is tagged');
     assert.ok(html.indexOf('gtag/js') < html.indexOf('</head>'));
   } finally {
@@ -136,13 +142,29 @@ test('build honours CS2D_GA_MEASUREMENT_ID, including "off"', () => {
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
     assert.ok(!html.includes('gtag'), 'no analytics when off');
     assert.ok(!html.includes('{{ANALYTICS}}'));
+    assert.ok(!html.includes('analytics-toggle'), 'no switch when there is nothing to switch');
+    assert.ok(html.includes('does not use analytics'), 'footer says so');
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
 });
 
-/** Runs the inline GA snippet against fake browser globals; reports whether GA loaded. */
-function runAnalyticsSnippet(nav, win = {}) {
+test('renderPrivacy has an unchecked switch, a status line and a plain note', () => {
+  const footer = renderPrivacy('G-TEST1234');
+  assert.ok(footer.includes('type="checkbox" id="analytics-toggle" />'));
+  assert.ok(!footer.includes('checked'));
+  assert.ok(footer.includes('for="analytics-toggle"'));
+  assert.ok(footer.includes('id="analytics-status"'));
+  assert.ok(footer.includes('cookies'));
+  assert.ok(renderPrivacy(null).includes('does not use analytics'));
+});
+
+/**
+ * Runs the inline GA snippet against fake browser globals. `stored` is the
+ * localStorage value of cs2d:analytics. Returns what it loaded plus the footer
+ * switch, wired up as on DOMContentLoaded.
+ */
+function runAnalyticsSnippet(nav, win = {}, stored = 'on') {
   const snippet = renderAnalytics('G-TEST1234', 'https://play.example.com/');
   const open = '<script>';
   const start = snippet.indexOf(open);
@@ -150,17 +172,65 @@ function runAnalyticsSnippet(nav, win = {}) {
   assert.ok(start !== -1 && end > start, 'snippet is wrapped in one inline <script> element');
   const code = snippet.slice(start + open.length, end);
   const appended = [];
-  const listeners = [];
+  const listeners = new Map();
+  const store = new Map(stored == null ? [] : [['cs2d:analytics', stored]]);
+  const box = {
+    checked: false,
+    disabled: false,
+    handlers: new Map(),
+    addEventListener(type, fn) {
+      this.handlers.set(type, fn);
+    },
+    toggle(on) {
+      this.checked = on;
+      this.handlers.get('change')?.();
+    },
+  };
+  const status = { textContent: '' };
+  const elements = new Map([
+    ['analytics-toggle', box],
+    ['analytics-status', status],
+  ]);
   const document = {
+    cookie: '',
     createElement: (tag) => ({ tag }),
     head: { appendChild: (el) => appended.push(el) },
-    addEventListener: (type) => listeners.push(type),
+    getElementById: (id) => elements.get(id) ?? null,
+    addEventListener: (type, fn) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
   };
-  const context = { navigator: nav, document, Date, ...win };
+  const localStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+  const winListeners = new Map();
+  const context = {
+    navigator: nav,
+    document,
+    localStorage,
+    location: { hostname: 'site.example.com' },
+    Date,
+    addEventListener: (type, fn) => winListeners.set(type, fn),
+    ...win,
+  };
   context.window = context;
   runInNewContext(code, context);
-  return { appended, listeners, dataLayer: context.dataLayer };
+  const ready = () => (listeners.get('DOMContentLoaded') ?? []).forEach((fn) => fn());
+  const otherTab = (newValue) => {
+    if (newValue == null) store.delete('cs2d:analytics');
+    else store.set('cs2d:analytics', newValue);
+    winListeners.get('storage')?.({ key: 'cs2d:analytics', newValue });
+  };
+  return { appended, listeners, context, store, box, status, ready, otherTab, get dataLayer() { return context.dataLayer; } };
 }
+
+test('analytics snippet loads nothing until the visitor opts in', () => {
+  for (const stored of [null, 'off', 'yes', '']) {
+    const r = runAnalyticsSnippet({}, {}, stored);
+    assert.equal(r.appended.length, 0, `${stored}: no gtag script`);
+    assert.equal(r.dataLayer, undefined, `${stored}: no dataLayer`);
+    assert.equal(r.listeners.get('click'), undefined, `${stored}: no click listener`);
+  }
+});
 
 test('analytics snippet honours every opt-out signal the game client honours', () => {
   const optOuts = [
@@ -171,14 +241,20 @@ test('analytics snippet honours every opt-out signal the game client honours', (
     ['navigator.globalPrivacyControl = true', { globalPrivacyControl: true }, {}],
   ];
   for (const [label, nav, win] of optOuts) {
-    const r = runAnalyticsSnippet(nav, win);
+    const r = runAnalyticsSnippet(nav, win, 'on'); // even after an opt-in
     assert.equal(r.appended.length, 0, `${label}: no gtag script`);
     assert.equal(r.dataLayer, undefined, `${label}: no dataLayer`);
-    assert.equal(r.listeners.length, 0, `${label}: no click listener`);
+    assert.equal(r.listeners.get('click'), undefined, `${label}: no click listener`);
+    r.ready();
+    assert.equal(r.box.disabled, true, `${label}: switch locked`);
+    assert.equal(r.box.checked, false, `${label}: switch off`);
+    assert.match(r.status.textContent, /Do Not Track|Global Privacy Control/);
   }
+  const off = runAnalyticsSnippet({}, {}, 'off');
+  assert.equal(off.appended.length, 0, 'cs2d:analytics = "off": no gtag script');
 });
 
-test('analytics snippet loads GA when no opt-out signal is set', () => {
+test('analytics snippet loads GA once the visitor has opted in', () => {
   for (const nav of [{}, { doNotTrack: '0' }, { doNotTrack: null, msDoNotTrack: '0' }, { globalPrivacyControl: false }]) {
     const r = runAnalyticsSnippet(nav);
     assert.equal(r.appended.length, 1, JSON.stringify(nav));
@@ -186,6 +262,38 @@ test('analytics snippet loads GA when no opt-out signal is set', () => {
     assert.equal(r.dataLayer.length, 2);
     assert.equal(r.dataLayer[0][0], 'js');
     assert.equal(r.dataLayer[1][0], 'config');
-    assert.deepEqual(r.listeners, ['click']);
+    assert.equal(r.listeners.get('click').length, 1);
+    r.ready();
+    assert.equal(r.box.checked, true, 'switch shows the saved opt-in');
   }
+});
+
+test('footer switch turns analytics on and off and saves the choice', () => {
+  const r = runAnalyticsSnippet({}, {}, null);
+  r.ready();
+  assert.equal(r.box.checked, false);
+  assert.equal(r.box.disabled, false);
+  r.box.toggle(true);
+  assert.equal(r.store.get('cs2d:analytics'), 'on');
+  assert.equal(r.appended.length, 1, 'GA loads at once');
+  r.context.document.cookie = '_ga=GA1.1.1';
+  r.box.toggle(false);
+  assert.equal(r.store.get('cs2d:analytics'), 'off');
+  assert.equal(r.context['ga-disable-G-TEST1234'], true, 'gtag.js told to stop sending');
+  r.box.toggle(true);
+  assert.equal(r.context['ga-disable-G-TEST1234'], false);
+  assert.equal(r.appended.length, 1, 'no second script');
+});
+
+test('footer switch follows a choice made in another tab', () => {
+  const r = runAnalyticsSnippet({}, {}, 'on');
+  r.ready();
+  assert.equal(r.box.checked, true);
+  r.otherTab('off');
+  assert.equal(r.box.checked, false, 'switch shows the new choice');
+  assert.equal(r.context['ga-disable-G-TEST1234'], true, 'gtag.js told to stop sending');
+  r.otherTab('on');
+  assert.equal(r.box.checked, true);
+  assert.equal(r.context['ga-disable-G-TEST1234'], false);
+  assert.equal(r.appended.length, 1, 'no second script');
 });
