@@ -27,7 +27,10 @@ function createFailureMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-function renderRooms(rooms: RoomListing[], onJoin: (code: string, map: string) => void): void {
+const ACTION_BUTTON_IDS = ['menu-quickplay', 'menu-create', 'menu-join'];
+
+// eslint-disable-next-line no-unused-vars -- `code` and `map` name the callback's parameters in its type; core no-unused-vars misreads them
+function renderRooms(rooms: RoomListing[], onJoin: (code: string, map: string) => void, busy: boolean): void {
   const container = el('menu-rooms');
   container.replaceChildren();
   if (rooms.length === 0) {
@@ -45,7 +48,8 @@ function renderRooms(rooms: RoomListing[], onJoin: (code: string, map: string) =
     const btn = document.createElement('button');
     const full = r.full ?? r.players >= MAX_PLAYERS_PER_ROOM;
     btn.textContent = full ? 'Full' : 'Join';
-    btn.disabled = full;
+    btn.dataset.full = full ? '1' : '';
+    btn.disabled = full || busy;
     btn.onclick = () => onJoin(r.code, r.map);
     row.appendChild(label);
     row.appendChild(btn);
@@ -64,12 +68,21 @@ export function resumeMenu(error = ''): void {
 export function initMenu(onStart: () => void): void {
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
   let knownRooms: RoomListing[] = []; // last listing, for map lookup on join-by-code
+  // true from the first click on a create/join action until the error path or the return to the menu,
+  // so a double click cannot create two rooms or start two games (#133)
+  let busy = false;
+
+  const setBusy = (value: boolean) => {
+    busy = value;
+    for (const id of ACTION_BUTTON_IDS) el<HTMLButtonElement>(id).disabled = value;
+    for (const btn of el('menu-rooms').querySelectorAll('button')) btn.disabled = value || btn.dataset.full === '1';
+  };
 
   const refreshRooms = () => {
     listRooms()
       .then(({ rooms }) => {
         knownRooms = rooms;
-        renderRooms(rooms, join);
+        renderRooms(rooms, join, busy);
       })
       .catch(() => showError('cannot reach server — start it with: npm run dev:server'));
   };
@@ -85,6 +98,7 @@ export function initMenu(onStart: () => void): void {
   };
 
   resume = (error = '') => {
+    setBusy(false);
     showError(error);
     if (refreshTimer) clearInterval(refreshTimer);
     refreshRooms();
@@ -92,6 +106,8 @@ export function initMenu(onStart: () => void): void {
   };
 
   const join = (code: string, map?: string, method: MatchStartMethod = 'join_list') => {
+    if (busy) return;
+    setBusy(true);
     showError('');
     const normalized = code.toUpperCase();
     // the server's welcome message corrects any wrong guess (session:restart)
@@ -102,17 +118,22 @@ export function initMenu(onStart: () => void): void {
   const selectedDifficulty = (): 'easy' | 'normal' | 'hard' => el<HTMLSelectElement>('menu-difficulty').value as 'easy' | 'normal' | 'hard';
 
   el<HTMLButtonElement>('menu-quickplay').onclick = async () => {
+    if (busy) return;
+    setBusy(true);
     showError('');
     try {
       const difficulty = selectedDifficulty();
       const { code, map } = await createRoom('dust2', true, difficulty);
       enterRoom('quick_match', code, map, { perTeam: 5, difficulty });
     } catch (err) {
+      setBusy(false);
       showError(createFailureMessage(err, 'could not create a match — is the server running?'));
     }
   };
 
   el<HTMLButtonElement>('menu-create').onclick = async () => {
+    if (busy) return;
+    setBusy(true);
     showError('');
     try {
       const map = el<HTMLSelectElement>('menu-map').value;
@@ -120,11 +141,13 @@ export function initMenu(onStart: () => void): void {
       const { code, map: confirmedMap } = await createRoom(map, backfillBots, selectedDifficulty());
       enterRoom('create_room', code, confirmedMap);
     } catch (err) {
+      setBusy(false);
       showError(createFailureMessage(err, 'could not create a room — is the server running?'));
     }
   };
 
   el<HTMLButtonElement>('menu-join').onclick = () => {
+    if (busy) return;
     const code = el<HTMLInputElement>('menu-join-code').value.trim();
     if (!code) {
       showError('enter a room code');

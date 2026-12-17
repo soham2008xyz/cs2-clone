@@ -103,6 +103,14 @@ describe('RoomManager', () => {
     expect(manager.list().find((r) => r.code === meta.code)).toMatchObject({ players: 10, full: true });
   });
 
+  it('list() reports a room full only of bots as joinable (#129)', () => {
+    const meta = create();
+    const { room } = manager.get(meta.code)!;
+    room.addPlayer(null, 'A');
+    room.fillBots(5);
+    expect(manager.list().find((r) => r.code === meta.code)).toMatchObject({ players: 10, full: false });
+  });
+
   describe('per-IP idle room cap and short grace', () => {
     const humanWs = () => ({ send: () => {} }) as unknown as WebSocket;
     let t = 1_000_000;

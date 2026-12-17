@@ -23,7 +23,7 @@ function slowWs() {
 }
 
 function slowRoom() {
-  const room = new Room('testarena', FAST, { maxBytes: 100, kickMs: 0 });
+  const room = new Room('testarena', FAST, undefined, { maxBytes: 100, kickMs: 0 });
   const rec = slowWs();
   room.addPlayer(rec.socket, 'Slow', 'T');
   room.addPlayer(null, 'Bot', 'CT');

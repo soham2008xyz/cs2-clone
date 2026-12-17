@@ -71,6 +71,14 @@ beforeEach(() => {
   hud.create();
 });
 
+describe('HudScene setup', () => {
+  it('fails loudly when the scene has no keyboard plugin', () => {
+    const bare = new HudScene() as unknown as HudInternals;
+    Object.assign(bare, { add: fakeFactory().add, scale: hud.scale, input: { keyboard: null }, game: { events: new FakeEmitter() }, events: new FakeEmitter(), time: { now: 0 }, tweens: { add: () => {} } });
+    expect(() => bare.create()).toThrow('HudScene needs keyboard input enabled');
+  });
+});
+
 describe('HudScene self state', () => {
   it('renders health, armor, money, ammo and the C4 hint', () => {
     sendSelf({ hp: 73, me: me({ armor: 50, helm: 1, buy: 1, bomb: 1, money: 2400 }) });

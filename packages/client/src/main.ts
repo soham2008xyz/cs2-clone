@@ -4,11 +4,12 @@ import { GameScene } from './scenes/GameScene.js';
 import { HudScene } from './scenes/HudScene.js';
 import { initMenu, resumeMenu } from './menu.js';
 import { teardownChat } from './chat.js';
-import { initAnalytics, resolveMeasurementId, trackMatchLeave } from './analytics.js';
+import { initAnalytics, initPrivacyControl, resolveMeasurementId, trackMatchLeave } from './analytics.js';
 
 let game: Phaser.Game | null = null;
 
 function startGame(): void {
+  if (game) return; // one game at a time: a second call would leak a Phaser instance (#133)
   document.getElementById('menu')!.style.display = 'none';
   document.getElementById('game')!.style.display = 'block';
 
@@ -50,5 +51,7 @@ function restartGame(): void {
   startGame();
 }
 
-initAnalytics(resolveMeasurementId(import.meta.env.VITE_GA_MEASUREMENT_ID, import.meta.env.PROD));
+const gaId = resolveMeasurementId(import.meta.env.VITE_GA_MEASUREMENT_ID, import.meta.env.PROD);
+initAnalytics(gaId); // loads nothing unless the player opted in earlier
+initPrivacyControl(gaId);
 initMenu(startGame);

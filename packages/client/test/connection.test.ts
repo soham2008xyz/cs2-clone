@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encode, type ServerMsg } from '@cs2d/shared';
-import { Connection } from '../src/net/connection.js';
+import { CONNECT_TIMEOUT_MS, ConnectTimeoutError, Connection, loadResumeToken, saveResumeToken } from '../src/net/connection.js';
 
 class FakeSocket {
   static OPEN = 1;
@@ -53,6 +53,67 @@ describe('Connection.connect', () => {
     const p = conn.connect('ws://nope');
     FakeSocket.last.onerror!();
     await expect(p).rejects.toThrow('cannot reach ws://nope');
+  });
+
+  it('reports a failed handshake once, through the rejection, not also as a close', async () => {
+    const conn = new Connection();
+    const onClose = vi.fn();
+    conn.onClose = onClose;
+    const p = conn.connect('ws://nope');
+    const sock = FakeSocket.last;
+    sock.onerror!();
+    sock.onclose?.({ code: 1006, reason: '' }); // browsers follow a failed handshake with a close
+    await expect(p).rejects.toThrow('cannot reach');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('gives up after the connect timeout, closing the socket quietly', async () => {
+    vi.useFakeTimers();
+    try {
+      const conn = new Connection();
+      const onClose = vi.fn();
+      conn.onClose = onClose;
+      const p = conn.connect('ws://dead');
+      const sock = FakeSocket.last;
+      const settled = expect(p).rejects.toBeInstanceOf(ConnectTimeoutError);
+      vi.advanceTimersByTime(CONNECT_TIMEOUT_MS - 1);
+      expect(sock.closed).toBe(false);
+      vi.advanceTimersByTime(1);
+      await settled;
+      expect(sock.closed).toBe(true);
+      expect(sock.onclose).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('defaults to about 8 seconds and accepts a custom timeout', async () => {
+    expect(CONNECT_TIMEOUT_MS).toBe(8000);
+    vi.useFakeTimers();
+    try {
+      const p = new Connection().connect('ws://dead', 100);
+      const settled = expect(p).rejects.toThrow(/did not answer/);
+      vi.advanceTimersByTime(100);
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not time out once the socket has opened', async () => {
+    vi.useFakeTimers();
+    try {
+      const conn = new Connection();
+      const p = conn.connect('ws://x');
+      const sock = FakeSocket.last;
+      sock.onopen!();
+      await expect(p).resolves.toBeUndefined();
+      vi.advanceTimersByTime(CONNECT_TIMEOUT_MS * 2);
+      expect(sock.closed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports the close code and reason', () => {
@@ -133,5 +194,42 @@ describe('Connection.send / disconnect', () => {
 
   it('disconnect before connect is a no-op', () => {
     expect(() => new Connection().disconnect()).not.toThrow();
+  });
+});
+
+/** Map-backed stand-in for sessionStorage (these tests run in node, not jsdom). */
+function memoryStorage() {
+  const m = new Map<string, string>();
+  return {
+    getItem: vi.fn((k: string) => m.get(k) ?? null),
+    setItem: vi.fn((k: string, v: string) => void m.set(k, v)),
+  };
+}
+
+describe('resume token storage', () => {
+  let store: ReturnType<typeof memoryStorage>;
+  beforeEach(() => {
+    store = memoryStorage();
+    vi.stubGlobal('sessionStorage', store);
+  });
+
+  it('keeps one token per room code, case-insensitively', () => {
+    saveResumeToken('abcd', 't1');
+    saveResumeToken('WXYZ', 't2');
+    expect(loadResumeToken('ABCD')).toBe('t1');
+    expect(loadResumeToken('wxyz')).toBe('t2');
+    expect(loadResumeToken('NONE')).toBeUndefined();
+  });
+
+  it('ignores a missing token and blocked storage', () => {
+    saveResumeToken('ABCD', undefined);
+    expect(loadResumeToken('ABCD')).toBeUndefined();
+    const boom = () => {
+      throw new Error('blocked');
+    };
+    store.getItem.mockImplementation(boom);
+    store.setItem.mockImplementation(boom);
+    expect(loadResumeToken('ABCD')).toBeUndefined();
+    expect(() => saveResumeToken('ABCD', 't')).not.toThrow();
   });
 });

@@ -1,17 +1,18 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { extname, join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { listMaps, parseClientMsg, type ClientMsg, type TeamId } from '@cs2d/shared';
+import { listMaps, parseClientMsg, type ClientMsg, type JoinMsg, type TeamId } from '@cs2d/shared';
 import { createRoomResponse } from './createRoom.js';
 import { ConnectionLimiter } from './connectionLimits.js';
 import { KeyedRateLimiter } from './rateLimit.js';
 import { loadLimitsConfig } from './limitsConfig.js';
 import { RoomManager } from './roomManager.js';
 import { Heartbeat, IpConnectionCounter } from './wsGuards.js';
-import { clientIp, parseRequestUrl, rawDataToString, resolveStaticFile, validDifficulty } from './serverUtils.js';
+import { clientIp, parseRequestUrl, rawDataToString, validDifficulty } from './serverUtils.js';
+import { serveClient as serveStatic } from './staticFiles.js';
 
 const REAP_INTERVAL_MS = 30000;
 const MAX_WS_BYTES = 16 * 1024; // largest valid client message is ~1 KB of chat; ws closes the socket on anything bigger
@@ -21,18 +22,6 @@ const MAX_BODY_BYTES = 16 * 1024; // POST /rooms bodies are tiny; reject anythin
 const DEFAULT_CLIENT_DIST = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../client/dist');
 
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': 'content-type' };
-
-const MIME: Record<string, string> = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.svg': 'image/svg+xml',
-  '.json': 'application/json',
-  '.map': 'application/json',
-  '.ico': 'image/x-icon',
-};
 
 export interface ServerOptions {
   /** Listen port; 0 picks a free one (see `ServerHandle.port`). */
@@ -85,17 +74,13 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
   });
 }
 
-function serveClient(clientDist: string, pathname: string, res: ServerResponse): void {
+function serveClient(clientDist: string, req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
   if (!existsSync(clientDist)) {
     res.writeHead(200, { 'content-type': 'application/json', ...cors });
     res.end(JSON.stringify({ ok: true, maps: listMaps(), note: 'client not built — run: npm run build' }));
-    return;
+    return Promise.resolve();
   }
-  const candidate = resolveStaticFile(clientDist, pathname); // null if it escapes clientDist
-  const isFile = candidate !== null && statSync(candidate, { throwIfNoEntry: false })?.isFile() === true;
-  const file = isFile ? candidate : join(clientDist, 'index.html'); // SPA fallback
-  res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
-  createReadStream(file).pipe(res);
+  return serveStatic(clientDist, req, res, pathname);
 }
 
 /** Starts the http + ws game server and resolves once it is listening. */
@@ -104,7 +89,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
   const clientDist = options.clientDist ?? DEFAULT_CLIENT_DIST;
   const port = options.port ?? Number(env.PORT ?? 8090);
   // CS2D_FAST=1 shrinks round timings for integration tests
-  const fastTimings = env.CS2D_FAST === '1' ? { freeze: 1, round: 20, bomb: 4, plant: 0.5, defuse: 1, defuseKit: 0.5, roundEnd: 1 } : {};
+  const fastTimings = env.CS2D_FAST === '1' ? { freeze: 1, round: 20, bomb: 4, plant: 0.5, defuse: 1, defuseKit: 0.5, roundEnd: 1, reconnectGrace: 1 } : {};
 
   const limits = loadLimitsConfig(env);
 
@@ -147,7 +132,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
       return;
     }
 
-    serveClient(clientDist, url.pathname, res);
+    await serveClient(clientDist, req, res, url.pathname);
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_BYTES });
@@ -163,7 +148,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
       socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy());
       return;
     }
-    socket.once('close', () => ipConns.release(ip));
+    socket.once('close', () => {
+      ipConns.release(ip);
+    });
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req);
     });
@@ -193,17 +180,30 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
           }, limits.joinTimeoutMs)
         : undefined;
 
+    /** A valid `rt` reclaims a held slot; otherwise this is a fresh player (if there is room). */
+    const join = (msg: JoinMsg): void => {
+      const resumed = msg.rt ? room.resumePlayer(ws, msg.rt) : null;
+      if (resumed) {
+        playerId = resumed.id;
+        playerTeam = resumed.team;
+        clearTimeout(joinTimer);
+        console.log(`[room ${meta.code}] ${resumed.name} resumed as ${resumed.team} (#${resumed.id})`);
+        return;
+      }
+      if (!room.hasHumanSlot) {
+        ws.close(4003, 'room full');
+        return;
+      }
+      const p = room.addHuman(ws, msg.name, msg.team); // takes a bot's slot when only bots fill the room
+      playerId = p.id;
+      playerTeam = p.team;
+      clearTimeout(joinTimer);
+      console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);
+    };
+
     const dispatch = (msg: ClientMsg): void => {
       if (msg.t === 'join' && playerId === null) {
-        if (room.isFull) {
-          ws.close(4003, 'room full');
-          return;
-        }
-        const p = room.addPlayer(ws, msg.name, msg.team);
-        playerId = p.id;
-        playerTeam = p.team;
-        clearTimeout(joinTimer);
-        console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);
+        join(msg);
       } else if (playerId === null) {
         return; // must join before anything else
       } else if (msg.t === 'i') {
@@ -245,11 +245,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     ws.on('close', () => {
       clearTimeout(joinTimer);
       if (playerId !== null) {
-        const departedTeam = room.removePlayer(playerId);
-        console.log(`[room ${meta.code}] #${playerId} left, ${room.players.size} online`);
-        if (meta.backfillBots && departedTeam && room.phase !== 'waiting') {
-          if (!room.isFull) room.addBot(departedTeam, meta.botDifficulty);
-        }
+        // mid-match the slot is held for a resume; bot backfill runs when it expires (RoomManager)
+        room.disconnectPlayer(playerId, ws);
+        console.log(`[room ${meta.code}] #${playerId} disconnected, ${room.players.size} in room`);
       }
     });
   });

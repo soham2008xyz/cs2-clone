@@ -10,6 +10,16 @@ import {
   type WelcomeMsg,
 } from '@cs2d/shared';
 
+/** How long a websocket may stay in CONNECTING before we give up on the host. */
+export const CONNECT_TIMEOUT_MS = 8000;
+
+export class ConnectTimeoutError extends Error {
+  constructor(url: string) {
+    super(`server did not answer: ${url}`);
+    this.name = 'ConnectTimeoutError';
+  }
+}
+
 export class Connection {
   private ws!: WebSocket;
   onWelcome: (msg: WelcomeMsg) => void = () => {};
@@ -19,11 +29,27 @@ export class Connection {
   onPong: (msg: PongMsg) => void = () => {};
   onClose: (code: number, reason: string) => void = () => {};
 
-  connect(url: string): Promise<void> {
+  connect(url: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<void> {
     return new Promise((resolve, reject) => {
       this.ws = new WebSocket(url);
-      this.ws.onopen = () => resolve();
-      this.ws.onerror = () => reject(new Error(`cannot reach ${url}`));
+      let opened = false;
+      // a dead host can leave the socket in CONNECTING for a long time
+      const timer = setTimeout(() => {
+        this.disconnect();
+        reject(new ConnectTimeoutError(url));
+      }, timeoutMs);
+      this.ws.onopen = () => {
+        clearTimeout(timer);
+        opened = true;
+        resolve();
+      };
+      this.ws.onerror = () => {
+        clearTimeout(timer);
+        if (opened) return; // an open socket's failure arrives as onClose
+        // the rejection is the one report of a failed handshake: drop the close that follows
+        this.disconnect();
+        reject(new Error(`cannot reach ${url}`));
+      };
       this.ws.onclose = (ev) => this.onClose(ev.code, ev.reason);
       this.ws.onmessage = (ev) => {
         const msg = decode<ServerMsg>(ev.data as string);
@@ -57,4 +83,28 @@ export function serverUrl(roomCode: string): string {
   if (location.port === '5173') return `ws://${location.hostname || 'localhost'}:8090?room=${room}`;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${location.host}?room=${room}`;
+}
+
+/**
+ * Resume token from the server's `welcome`, kept per tab and room. Sending it
+ * back as `join.rt` reclaims the same slot (id, team, money, K/D) while the
+ * server still holds it; an unknown or expired token is ignored and the
+ * server makes a fresh player.
+ */
+const resumeKey = (roomCode: string): string => `cs2d:rt:${roomCode.toUpperCase()}`;
+
+export function saveResumeToken(roomCode: string, token: string | undefined): void {
+  try {
+    if (token) sessionStorage.setItem(resumeKey(roomCode), token);
+  } catch {
+    // storage blocked (private mode): resume just won't be offered
+  }
+}
+
+export function loadResumeToken(roomCode: string): string | undefined {
+  try {
+    return sessionStorage.getItem(resumeKey(roomCode)) ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
