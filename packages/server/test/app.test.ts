@@ -102,6 +102,27 @@ describe('HTTP', () => {
       await capped.close();
     }
   });
+
+  it('answers 429 once one address holds its cap of never-joined rooms, and stops counting a room once a human joins', async () => {
+    const capped = await startServer({ port: 0, env: { CS2D_MAX_IDLE_ROOMS_PER_IP: '1' }, clientDist });
+    try {
+      const url = `http://127.0.0.1:${capped.port}/rooms`;
+      const first = await fetch(url, { method: 'POST', body: '{"map":"testarena"}' });
+      const { code } = (await first.json()) as { code: string };
+      const refused = await fetch(url, { method: 'POST' });
+      expect(refused.status).toBe(429);
+      expect(((await refused.json()) as { error: string }).error).toMatch(/empty rooms/);
+
+      const ws = new WebSocket(`ws://127.0.0.1:${capped.port}/?room=${code}`);
+      sockets.push(ws);
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+      ws.send(JSON.stringify({ t: 'join', name: 'A' }));
+      await vi.waitFor(() => expect(capped.manager.get(code)!.room.players.size).toBe(1));
+      expect((await fetch(url, { method: 'POST' })).status).toBe(200);
+    } finally {
+      await capped.close();
+    }
+  });
 });
 
 describe('static client', () => {

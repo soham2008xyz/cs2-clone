@@ -105,6 +105,8 @@ The server caps what one client can use. Each cap has an env override:
 | --- | --- | --- |
 | Live rooms (`POST /rooms` gets `503` when full) | 50 | `CS2D_MAX_ROOMS` |
 | Room creations per IP: burst / sustained per minute (`429` when over) | 10 / 6 | `CS2D_CREATE_BURST`, `CS2D_CREATE_PER_MIN` |
+| Live rooms per IP that no human has joined yet (`429` when over; 0 = no cap) | 3 | `CS2D_MAX_IDLE_ROOMS_PER_IP` |
+| Time before a room no human has joined is closed, in ms (0 = use the 60 s grace for joined rooms) | 20000 | `CS2D_EMPTY_ROOM_GRACE_MS` |
 | Players per room, bots included (join closes with code `4003`) | 10 | none |
 | Per-connection messages: inputs 120/s (burst 60), chat 3/s (burst 5), the rest 10/s | | none |
 | Open websockets per IP (the upgrade gets `429` when over) | 8 | `CS2D_MAX_CONNS_PER_IP` |

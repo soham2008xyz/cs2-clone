@@ -96,6 +96,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
   const manager = new RoomManager(
     limits.maxRooms,
     { maxBytes: limits.sendBufferBytes, kickMs: limits.sendBufferKickMs },
+    { maxIdleRoomsPerIp: limits.maxIdleRoomsPerIp, emptyRoomGraceMs: limits.emptyRoomGraceMs },
     limits.afkRounds,
   );
   const createLimiter = new KeyedRateLimiter(limits.createBurst, limits.createPerMin / 60);

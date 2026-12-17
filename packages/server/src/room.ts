@@ -347,6 +347,9 @@ export class Room {
     p.activeSlot = 2;
   }
 
+  /** Set once any human (non-bot) player has joined; never cleared. */
+  hadHuman = false;
+
   /** True when humans + bots fill the room. */
   get isFull(): boolean {
     return this.players.size >= MAX_PLAYERS_PER_ROOM;
@@ -395,6 +398,7 @@ export class Room {
   /** Throws RoomFullError at the cap; callers on the wire check `isFull` first and close with 4003. */
   addPlayer(ws: WebSocket | null, name: string, requestedTeam?: TeamId): PlayerConn {
     if (this.isFull) throw new RoomFullError();
+    if (ws) this.hadHuman = true;
     const team = this.pickTeam(requestedTeam);
     const player: PlayerConn = {
       id: this.nextId++,
