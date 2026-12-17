@@ -92,9 +92,9 @@ function clearGaCookies(win: Window): void {
   const doc = win.document;
   const names = doc.cookie
     .split(';')
-    .map((c) => c.split('=')[0]!.trim())
+    .map((c) => c.split('=')[0].trim())
     .filter((n) => n === '_ga' || n.startsWith('_ga_'));
-  const parts = (win.location?.hostname ?? '').split('.');
+  const parts = win.location.hostname.split('.');
   const domains = [''];
   for (let i = 0; i < parts.length - 1; i++) domains.push(`; domain=.${parts.slice(i).join('.')}`);
   for (const name of names) {
@@ -124,7 +124,9 @@ export function initPrivacyControl(id: string | null, win: Window = window): voi
   box.disabled = false;
   box.checked = trackingAllowed(win);
   say('');
-  box.addEventListener('change', () => setAnalyticsConsent(box.checked, id, win));
+  box.addEventListener('change', () => {
+    setAnalyticsConsent(box.checked, id, win);
+  });
 }
 
 /** The standard gtag() shim. gtag.js reads the real `arguments` object from dataLayer, not an array. */

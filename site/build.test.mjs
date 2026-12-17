@@ -171,18 +171,18 @@ function runAnalyticsSnippet(nav, win = {}, stored = 'on') {
   assert.ok(start !== -1 && end > start, 'snippet is wrapped in one inline <script> element');
   const code = snippet.slice(start + open.length, end);
   const appended = [];
-  const listeners = {};
+  const listeners = new Map();
   const store = new Map(stored == null ? [] : [['cs2d:analytics', stored]]);
   const box = {
     checked: false,
     disabled: false,
-    handlers: {},
+    handlers: new Map(),
     addEventListener(type, fn) {
-      this.handlers[type] = fn;
+      this.handlers.set(type, fn);
     },
     toggle(on) {
       this.checked = on;
-      this.handlers.change?.();
+      this.handlers.get('change')?.();
     },
   };
   const status = { textContent: '' };
@@ -191,7 +191,7 @@ function runAnalyticsSnippet(nav, win = {}, stored = 'on') {
     createElement: (tag) => ({ tag }),
     head: { appendChild: (el) => appended.push(el) },
     getElementById: (id) => ({ 'analytics-toggle': box, 'analytics-status': status })[id] ?? null,
-    addEventListener: (type, fn) => (listeners[type] ??= []).push(fn),
+    addEventListener: (type, fn) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
   };
   const localStorage = {
     getItem: (k) => store.get(k) ?? null,
@@ -200,7 +200,7 @@ function runAnalyticsSnippet(nav, win = {}, stored = 'on') {
   const context = { navigator: nav, document, localStorage, location: { hostname: 'site.example.com' }, Date, ...win };
   context.window = context;
   runInNewContext(code, context);
-  const ready = () => (listeners.DOMContentLoaded ?? []).forEach((fn) => fn());
+  const ready = () => (listeners.get('DOMContentLoaded') ?? []).forEach((fn) => fn());
   return { appended, listeners, context, store, box, status, ready, get dataLayer() { return context.dataLayer; } };
 }
 
@@ -209,7 +209,7 @@ test('analytics snippet loads nothing until the visitor opts in', () => {
     const r = runAnalyticsSnippet({}, {}, stored);
     assert.equal(r.appended.length, 0, `${stored}: no gtag script`);
     assert.equal(r.dataLayer, undefined, `${stored}: no dataLayer`);
-    assert.equal(r.listeners.click, undefined, `${stored}: no click listener`);
+    assert.equal(r.listeners.get('click'), undefined, `${stored}: no click listener`);
   }
 });
 
@@ -225,7 +225,7 @@ test('analytics snippet honours every opt-out signal the game client honours', (
     const r = runAnalyticsSnippet(nav, win, 'on'); // even after an opt-in
     assert.equal(r.appended.length, 0, `${label}: no gtag script`);
     assert.equal(r.dataLayer, undefined, `${label}: no dataLayer`);
-    assert.equal(r.listeners.click, undefined, `${label}: no click listener`);
+    assert.equal(r.listeners.get('click'), undefined, `${label}: no click listener`);
     r.ready();
     assert.equal(r.box.disabled, true, `${label}: switch locked`);
     assert.equal(r.box.checked, false, `${label}: switch off`);
@@ -243,7 +243,7 @@ test('analytics snippet loads GA once the visitor has opted in', () => {
     assert.equal(r.dataLayer.length, 2);
     assert.equal(r.dataLayer[0][0], 'js');
     assert.equal(r.dataLayer[1][0], 'config');
-    assert.equal(r.listeners.click.length, 1);
+    assert.equal(r.listeners.get('click').length, 1);
     r.ready();
     assert.equal(r.box.checked, true, 'switch shows the saved opt-in');
   }
