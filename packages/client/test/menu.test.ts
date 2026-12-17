@@ -196,3 +196,123 @@ describe('menu entry points', () => {
     expect(document.getElementById('menu-error')!.textContent).toMatch(/cannot reach server/);
   });
 });
+
+describe('menu double-click guard (#133)', () => {
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+  const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
+  const deferred = <T>() => {
+    let resolve!: (v: T) => void;
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it.each(['menu-quickplay', 'menu-create'])('two clicks on %s before the fetch resolves make one room and one start', async (id) => {
+    const pending = deferred<{ code: string; map: string }>();
+    createRoom.mockReturnValue(pending.promise);
+    const onStart = vi.fn();
+    initMenu(onStart);
+    button(id).click();
+    button(id).click();
+    expect(createRoom).toHaveBeenCalledTimes(1);
+    pending.resolve({ code: 'ONCE', map: 'dust2' });
+    await flush();
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks the other create button while a create is in flight', async () => {
+    const pending = deferred<{ code: string; map: string }>();
+    createRoom.mockReturnValue(pending.promise);
+    const onStart = vi.fn();
+    initMenu(onStart);
+    button('menu-quickplay').click();
+    button('menu-create').click();
+    expect(createRoom).toHaveBeenCalledTimes(1);
+    pending.resolve({ code: 'ONCE', map: 'dust2' });
+    await flush();
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables the menu buttons while busy and re-enables them after a failure', async () => {
+    const pending = deferred<{ code: string; map: string }>();
+    createRoom.mockReturnValueOnce(pending.promise);
+    initMenu(() => {});
+    button('menu-create').click();
+    for (const id of ['menu-quickplay', 'menu-create', 'menu-join']) expect(button(id).disabled).toBe(true);
+    pending.reject(new Error('down'));
+    await flush();
+    for (const id of ['menu-quickplay', 'menu-create', 'menu-join']) expect(button(id).disabled).toBe(false);
+    // and a retry goes through
+    createRoom.mockResolvedValue({ code: 'AGIN', map: 'dust2' });
+    button('menu-create').click();
+    expect(createRoom).toHaveBeenCalledTimes(2);
+  });
+
+  it('two clicks on Join (or Enter + click) start once', () => {
+    const onStart = vi.fn();
+    initMenu(onStart);
+    (document.getElementById('menu-join-code') as HTMLInputElement).value = 'ABCD';
+    button('menu-join').click();
+    button('menu-join').click();
+    document.getElementById('menu-join-code')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('two clicks on a room-list Join start once and leave the button disabled', async () => {
+    listRooms.mockResolvedValue({ rooms: [{ code: 'ROOM', map: 'dust2', players: 1, phase: 'live', full: false }] });
+    const onStart = vi.fn();
+    initMenu(onStart);
+    await flush();
+    const rowButton = () => document.querySelector<HTMLButtonElement>('#menu-rooms button')!;
+    rowButton().click();
+    rowButton().click();
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(rowButton().disabled).toBe(true);
+  });
+
+  it('a create cannot start while a room-list refresh re-renders mid-flight', async () => {
+    listRooms.mockResolvedValue({ rooms: [{ code: 'ROOM', map: 'dust2', players: 1, phase: 'live', full: false }] });
+    const pending = deferred<{ code: string; map: string }>();
+    createRoom.mockReturnValue(pending.promise);
+    const onStart = vi.fn();
+    initMenu(onStart);
+    await flush();
+    button('menu-quickplay').click();
+    await vi.advanceTimersByTimeAsync(3000); // poll re-renders the list while the create is pending
+    const rowButton = document.querySelector<HTMLButtonElement>('#menu-rooms button')!;
+    expect(rowButton.disabled).toBe(true);
+    rowButton.click();
+    expect(onStart).not.toHaveBeenCalled();
+    pending.resolve({ code: 'QUIK', map: 'dust2' });
+    await flush();
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('returning to the menu clears the busy state', async () => {
+    createRoom.mockResolvedValue({ code: 'ONE1', map: 'dust2' });
+    const onStart = vi.fn();
+    initMenu(onStart);
+    button('menu-quickplay').click();
+    await flush();
+    expect(onStart).toHaveBeenCalledTimes(1);
+    resumeMenu();
+    expect(button('menu-quickplay').disabled).toBe(false);
+    button('menu-quickplay').click();
+    await flush();
+    expect(createRoom).toHaveBeenCalledTimes(2);
+    expect(onStart).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps full rooms disabled after the busy state clears', async () => {
+    listRooms.mockResolvedValue({ rooms: [{ code: 'FULL', map: 'dust2', players: 10, phase: 'live', full: true }] });
+    createRoom.mockRejectedValue(new Error('down'));
+    initMenu(() => {});
+    await flush();
+    button('menu-create').click();
+    await flush();
+    expect(document.querySelector<HTMLButtonElement>('#menu-rooms button')!.disabled).toBe(true);
+  });
+});
