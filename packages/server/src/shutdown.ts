@@ -38,10 +38,7 @@ export async function shutdown(handle: ServerHandle, options: ShutdownOptions = 
   return Promise.race([closed.then(() => true), wait(timeoutMs).then(() => false)]);
 }
 
-interface SignalTarget {
-  on(signal: NodeJS.Signals, listener: (signal: NodeJS.Signals) => void): unknown;
-  exit(code: number): void;
-}
+type SignalTarget = Pick<NodeJS.Process, 'on' | 'exit'>;
 
 /** Runs `shutdown()` on the first SIGTERM/SIGINT and exits 0; a second signal exits 1 at once. */
 export function handleShutdownSignals(handle: ServerHandle, proc: SignalTarget = process, options?: ShutdownOptions): void {

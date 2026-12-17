@@ -66,7 +66,8 @@ describe('shutdown()', () => {
 function fakeProcess() {
   const emitter = new EventEmitter();
   const exits: number[] = [];
-  return { emitter, exits, proc: { on: emitter.on.bind(emitter), exit: (code: number) => void exits.push(code) } };
+  const proc = { on: emitter.on.bind(emitter), exit: (code: number) => void exits.push(code) } as unknown as NodeJS.Process;
+  return { emitter, exits, proc };
 }
 
 const fakeHandle = (close: () => Promise<void>) =>
