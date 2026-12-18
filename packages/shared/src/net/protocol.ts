@@ -214,66 +214,64 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 const isTeam = (v: unknown): v is TeamId => v === 'T' || v === 'CT';
 
+const isIntIn = (v: unknown, min: number, max = Number.POSITIVE_INFINITY): v is number =>
+  Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+const isButtons = (v: unknown): v is number => isIntIn(v, 0) && (v & ~BTN_MASK) === 0;
+const isDifficulty = (v: unknown): v is NonNullable<FillBotsMsg['difficulty']> => typeof v === 'string' && DIFFICULTIES.has(v);
+
+/** A check for each optional field a message may carry. */
+type OptionalChecks = Record<string, (v: unknown) => boolean>;
+
+/**
+ * Copies each optional field of `v` that is present onto `msg`. Returns null
+ * if any present field fails its check, so a message is all good or dropped.
+ */
+function withOptional<M extends ClientMsg>(msg: M, v: Record<string, unknown>, checks: OptionalChecks): M | null {
+  const fields = new Map(Object.entries(v));
+  const picked: [string, unknown][] = [];
+  for (const [key, ok] of Object.entries(checks)) {
+    const field = fields.get(key);
+    if (field === undefined) continue;
+    if (!ok(field)) return null;
+    picked.push([key, field]);
+  }
+  return Object.assign(msg, Object.fromEntries(picked));
+}
+
+const INPUT_OPTIONAL: OptionalChecks = { w: (v) => isIntIn(v, 1, 4), k: isNum, sp: (v) => isIntIn(v, 0) };
+const JOIN_OPTIONAL: OptionalChecks = { team: isTeam, rt: (v) => isStr(v, MAX_RESUME_TOKEN_LEN), pv: (v) => isIntIn(v, 0) };
+const FILL_BOTS_OPTIONAL: OptionalChecks = { perTeam: isNum, difficulty: isDifficulty };
+
+function validateInput(v: Record<string, unknown>): InputMsg | null {
+  if (!isNum(v.s) || !isNum(v.a) || !isButtons(v.b)) return null;
+  return withOptional<InputMsg>({ t: 'i', s: v.s, b: v.b, a: v.a }, v, INPUT_OPTIONAL);
+}
+
+function validateJoin(v: Record<string, unknown>): JoinMsg | null {
+  if (!isStr(v.name, MAX_NAME_LEN)) return null;
+  return withOptional<JoinMsg>({ t: 'join', name: v.name }, v, JOIN_OPTIONAL);
+}
+
+const validateFillBots = (v: Record<string, unknown>): FillBotsMsg | null => withOptional<FillBotsMsg>({ t: 'bots' }, v, FILL_BOTS_OPTIONAL);
+
+/** One validator per client message type, keyed by its `t`. */
+const VALIDATORS = new Map<string, (v: Record<string, unknown>) => ClientMsg | null>([
+  ['join', validateJoin],
+  ['i', validateInput],
+  ['buy', (v) => (isStr(v.item, MAX_ITEM_LEN) ? { t: 'buy', item: v.item } : null)],
+  ['bots', validateFillBots],
+  ['team', (v) => (isTeam(v.team) ? { t: 'team', team: v.team } : null)],
+  ['chat', (v) => (isStr(v.text, MAX_CHAT_LEN) ? { t: 'chat', text: v.text } : null)],
+  ['ping', (v) => (isNum(v.t0) ? { t: 'ping', t0: v.t0 } : null)],
+]);
+
 /**
  * Check a decoded value against the `ClientMsg` shape. Returns a copy holding
  * only the known fields, or null when the type or range of any field is wrong.
  */
 export function validateClientMsg(v: unknown): ClientMsg | null {
-  if (!isObj(v)) return null;
-  switch (v.t) {
-    case 'join':
-      return validateJoin(v);
-    case 'i':
-      return validateInput(v);
-    case 'buy':
-      return isStr(v.item, MAX_ITEM_LEN) ? { t: 'buy', item: v.item } : null;
-    case 'bots':
-      return validateFillBots(v);
-    case 'team':
-      return isTeam(v.team) ? { t: 'team', team: v.team } : null;
-    case 'chat':
-      return isStr(v.text, MAX_CHAT_LEN) ? { t: 'chat', text: v.text } : null;
-    case 'ping':
-      return isNum(v.t0) ? { t: 'ping', t0: v.t0 } : null;
-    default:
-      return null;
-  }
-}
-
-const isIntIn = (v: unknown, min: number, max = Number.POSITIVE_INFINITY): v is number =>
-  Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
-
-function validateInput(v: Record<string, unknown>): InputMsg | null {
-  if (!isNum(v.s) || !isNum(v.a)) return null;
-  if (!Number.isInteger(v.b) || (v.b as number) < 0 || ((v.b as number) & ~BTN_MASK) !== 0) return null;
-  if (v.w !== undefined && !isIntIn(v.w, 1, 4)) return null;
-  if (v.k !== undefined && !isNum(v.k)) return null;
-  if (v.sp !== undefined && !isIntIn(v.sp, 0)) return null;
-  const msg: InputMsg = { t: 'i', s: v.s, b: v.b as number, a: v.a };
-  if (v.w !== undefined) msg.w = v.w;
-  if (v.k !== undefined) msg.k = v.k;
-  if (v.sp !== undefined) msg.sp = v.sp;
-  return msg;
-}
-
-function validateJoin(v: Record<string, unknown>): JoinMsg | null {
-  if (!isStr(v.name, MAX_NAME_LEN) || (v.team !== undefined && !isTeam(v.team))) return null;
-  if (v.rt !== undefined && !isStr(v.rt, MAX_RESUME_TOKEN_LEN)) return null;
-  if (v.pv !== undefined && !isIntIn(v.pv, 0)) return null;
-  const msg: JoinMsg = { t: 'join', name: v.name };
-  if (v.team !== undefined) msg.team = v.team;
-  if (v.rt !== undefined) msg.rt = v.rt;
-  if (v.pv !== undefined) msg.pv = v.pv;
-  return msg;
-}
-
-function validateFillBots(v: Record<string, unknown>): FillBotsMsg | null {
-  if (v.perTeam !== undefined && !isNum(v.perTeam)) return null;
-  if (v.difficulty !== undefined && (typeof v.difficulty !== 'string' || !DIFFICULTIES.has(v.difficulty))) return null;
-  const msg: FillBotsMsg = { t: 'bots' };
-  if (v.perTeam !== undefined) msg.perTeam = v.perTeam;
-  if (v.difficulty !== undefined) msg.difficulty = v.difficulty as FillBotsMsg['difficulty'];
-  return msg;
+  if (!isObj(v) || typeof v.t !== 'string') return null;
+  return VALIDATORS.get(v.t)?.(v) ?? null;
 }
 
 /** Parse and validate a raw client frame. Returns null for bad JSON or a bad shape. */

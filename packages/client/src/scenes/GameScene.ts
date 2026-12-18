@@ -17,10 +17,13 @@ import {
   type MatchSnap,
   type NadeSnap,
   type Occluder,
+  type PlayerSnap,
   type RosterEntry,
   type SelfState,
+  type SnapshotMsg,
   type TeamId,
   type Vec2,
+  type WelcomeMsg,
   type ZoneSnap,
 } from '@cs2d/shared';
 import { playerTexture } from './BootScene.js';
@@ -168,7 +171,16 @@ export class GameScene extends Phaser.Scene {
     this.map = getMap(session.map);
     this.predictor = new Predictor(this.map);
     renderMap(this, this.map);
+    this.setupLayers();
+    this.setupInput();
+    this.setupOverlays();
+    this.scene.launch('Hud');
+    this.wireConnection();
+    this.openConnection(true);
+  }
 
+  /** Entity layers, the fog-of-war masks and the camera. */
+  private setupLayers(): void {
     this.friendLayer = this.add.container(0, 0).setDepth(10);
     this.enemyLayer = this.add.container(0, 0).setDepth(10);
     this.tracerGfx = this.add.graphics().setDepth(15);
@@ -195,7 +207,10 @@ export class GameScene extends Phaser.Scene {
     this.fitCamera();
     this.scale.on('resize', this.fitCamera);
     this.cameras.main.centerOn(this.map.widthPx / 2, this.map.heightPx / 2);
+  }
 
+  /** Movement keys, hotkeys and the game-wide events this scene listens to (dropped again on shutdown). */
+  private setupInput(): void {
     const keyboard = this.input.keyboard;
     if (!keyboard) throw new Error('GameScene needs keyboard input enabled');
     // enableCapture = false: Phaser's capture calls preventDefault on these keys
@@ -241,7 +256,10 @@ export class GameScene extends Phaser.Scene {
       const w = window as unknown as { __scene?: GameScene };
       if (w.__scene === this) delete w.__scene;
     });
+  }
 
+  /** Pause panel, chat overlay, bomb sprite, zone layer and the status line. */
+  private setupOverlays(): void {
     initPause({
       onLeave: () => {
         this.leaveMatch();
@@ -271,73 +289,18 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(200);
+  }
 
-    this.scene.launch('Hud');
-
+  /** Points the connection's message handlers at this scene. */
+  private wireConnection(): void {
     this.conn.onWelcome = (msg) => {
-      saveResumeToken(session.roomCode, msg.rt); // before any restart, so the rebuilt scene reclaims this slot
-      if ((msg.pv ?? 1) !== PROTOCOL_VERSION) {
-        // this page was built for another server: a reload fetches the matching client
-        this.conn.disconnect();
-        this.endSession(RELOAD_MESSAGE);
-        return;
-      }
-      if (msg.map !== session.map) {
-        // joined a room running a different map than the menu assumed:
-        // fix the session and rebuild the whole game against the right map
-        session.map = msg.map;
-        this.conn.disconnect();
-        this.game.events.emit('session:restart');
-        return;
-      }
-      this.myId = msg.id;
-      this.reconnectAttempt = 0; // admitted again: a later drop gets the full retry budget
-      this.statusText.setVisible(false);
-      if (session.entry) {
-        // only now is the player admitted and the map authoritative; report each menu entry once
-        trackMatchStart(session.entry, msg.map, session.botsRequested ? 'bots' : 'online');
-        session.entry = undefined;
-      }
+      this.applyWelcome(msg);
     };
     this.conn.onRoster = (msg) => {
       this.applyRoster(msg.players);
     };
     this.conn.onSnapshot = (msg) => {
-      this.buffer.push(msg);
-      this.lastServerTick = msg.k;
-      if (msg.me) {
-        if (this.me && msg.me.money < this.me.money && this.time.now < this.buyPendingUntil) sfx('buy');
-        this.me = msg.me;
-      }
-      this.match = msg.m ?? null;
-      this.groundItems = msg.g ?? [];
-      this.nades = msg.n ?? [];
-      this.zones = msg.z ?? [];
-      const reloading = (msg.me?.reload ?? 0) > 0;
-      if (reloading && !this.wasReloading) sfx('reload');
-      this.wasReloading = reloading;
-      const self = msg.p.find(([id]) => id === this.myId);
-      if (self) {
-        this.myHp = self[4];
-        this.alive = (self[5] & PFLAG.ALIVE) !== 0;
-        const canMove = this.alive && this.match?.ph !== 'freeze';
-        if (!this.spawned || (self[1] !== 0 && Math.hypot(self[1] - this.predictor.pos.x, self[2] - this.predictor.pos.y) > 200)) {
-          // first snapshot or teleport (round start respawn): snap hard
-          this.predictor.pos = { x: self[1], y: self[2] };
-          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, false, msg.me && loadoutFromSelf(msg.me));
-          this.spawned = true;
-        } else {
-          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, canMove, msg.me && loadoutFromSelf(msg.me));
-        }
-        this.game.events.emit('hud:self', {
-          hp: this.myHp,
-          alive: this.alive,
-          me: this.me,
-          team: this.myTeam,
-          match: this.match,
-        });
-      }
-      this.handleEvents(msg.ev ?? []);
+      this.applySnapshot(msg);
     };
     this.conn.onClose = (code, reason) => {
       this.onConnectionLost(code, reason);
@@ -348,8 +311,73 @@ export class GameScene extends Phaser.Scene {
     this.conn.onPong = (msg) => {
       this.game.events.emit('hud:ping', Math.round(performance.now() - msg.t0));
     };
+  }
 
-    this.openConnection(true);
+  private applyWelcome(msg: WelcomeMsg): void {
+    saveResumeToken(session.roomCode, msg.rt); // before any restart, so the rebuilt scene reclaims this slot
+    if ((msg.pv ?? 1) !== PROTOCOL_VERSION) {
+      // this page was built for another server: a reload fetches the matching client
+      this.conn.disconnect();
+      this.endSession(RELOAD_MESSAGE);
+      return;
+    }
+    if (msg.map !== session.map) {
+      // joined a room running a different map than the menu assumed:
+      // fix the session and rebuild the whole game against the right map
+      session.map = msg.map;
+      this.conn.disconnect();
+      this.game.events.emit('session:restart');
+      return;
+    }
+    this.myId = msg.id;
+    this.reconnectAttempt = 0; // admitted again: a later drop gets the full retry budget
+    this.statusText.setVisible(false);
+    if (session.entry) {
+      // only now is the player admitted and the map authoritative; report each menu entry once
+      trackMatchStart(session.entry, msg.map, session.botsRequested ? 'bots' : 'online');
+      session.entry = undefined;
+    }
+  }
+
+  private applySnapshot(msg: SnapshotMsg): void {
+    this.buffer.push(msg);
+    this.lastServerTick = msg.k;
+    if (msg.me) this.applySelfState(msg.me);
+    else this.wasReloading = false; // no private state: no reload in progress
+    this.match = msg.m ?? null;
+    this.groundItems = msg.g ?? [];
+    this.nades = msg.n ?? [];
+    this.zones = msg.z ?? [];
+    const self = msg.p.find(([id]) => id === this.myId);
+    if (self) this.applySelf(msg, self);
+    this.handleEvents(msg.ev ?? []);
+  }
+
+  /** Our private state: plays the buy and reload sounds as money drops and a reload starts. */
+  private applySelfState(me: SelfState): void {
+    if (this.me && me.money < this.me.money && this.time.now < this.buyPendingUntil) sfx('buy');
+    this.me = me;
+    const reloading = me.reload > 0;
+    if (reloading && !this.wasReloading) sfx('reload');
+    this.wasReloading = reloading;
+  }
+
+  /** Our own entry in a snapshot: reconcile prediction and update the HUD. */
+  private applySelf(msg: SnapshotMsg, self: PlayerSnap): void {
+    this.myHp = self[4];
+    this.alive = (self[5] & PFLAG.ALIVE) !== 0;
+    const pos = { x: self[1], y: self[2] };
+    const loadout = msg.me && loadoutFromSelf(msg.me);
+    // first snapshot or teleport (round start respawn): snap hard
+    const teleported = self[1] !== 0 && Math.hypot(pos.x - this.predictor.pos.x, pos.y - this.predictor.pos.y) > 200;
+    if (!this.spawned || teleported) {
+      this.predictor.pos = { ...pos };
+      this.predictor.reconcile(pos, msg.a, false, loadout);
+      this.spawned = true;
+    } else {
+      this.predictor.reconcile(pos, msg.a, this.alive && this.match?.ph !== 'freeze', loadout);
+    }
+    this.game.events.emit('hud:self', { hp: this.myHp, alive: this.alive, me: this.me, team: this.myTeam, match: this.match });
   }
 
   /** Connects to the session's room and joins; `first` is false for a retry after a drop. */
@@ -489,51 +517,69 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleEvent(ev: GameEvent): void {
+    if (!this.handleCombatEvent(ev) && !this.handleRoundEvent(ev)) this.handleNadeEvent(ev);
+  }
+
+  private banner(text: string, color: string, ttl: number): void {
+    this.game.events.emit('hud:banner', { text, color, ttl });
+  }
+
+  /** Shots, kills and damage. Returns false for any other event. */
+  private handleCombatEvent(ev: GameEvent): boolean {
     switch (ev.e) {
       case 'shot':
         this.onShot(ev);
-        break;
+        return true;
       case 'kill':
         this.onKillEvent(ev);
-        break;
+        return true;
       case 'hit':
         this.game.events.emit('hud:hitmarker');
         sfx('hit');
-        break;
+        return true;
       case 'hurt':
         this.game.events.emit('hud:hurt', ev.d);
         sfx('hurt');
-        break;
-      case 'exploded': {
-        if (!tabHidden()) this.onBombFx(ev.x, ev.y);
-        this.game.events.emit('hud:banner', { text: 'THE BOMB HAS EXPLODED', color: '#ffb066', ttl: 3500 });
-        sfx('c4_explosion'); // heard map-wide
-        break;
-      }
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** The bomb, rounds and the match. Returns false for any other event. */
+  private handleRoundEvent(ev: GameEvent): boolean {
+    switch (ev.e) {
+      case 'exploded':
+        this.onExploded(ev.x, ev.y);
+        return true;
       case 'planted':
         this.onPlanted(ev);
-        break;
+        return true;
       case 'defused':
-        this.game.events.emit('hud:banner', { text: 'BOMB DEFUSED', color: '#7db8ff', ttl: 3500 });
+        this.banner('BOMB DEFUSED', '#7db8ff', 3500);
         sfx('defused');
-        break;
+        return true;
       case 'round_start':
-        this.game.events.emit('hud:banner', { text: `ROUND ${ev.rn}`, color: '#ffffff', ttl: 2000 });
+        this.banner(`ROUND ${ev.rn}`, '#ffffff', 2000);
         sfx('round_start');
-        break;
-      case 'round_end': {
-        const label = ev.winner === 'T' ? 'TERRORISTS WIN' : 'COUNTER-TERRORISTS WIN';
-        const color = ev.winner === 'T' ? '#ffd280' : '#9cc4ff';
-        this.game.events.emit('hud:banner', { text: label, color, ttl: 5000 });
-        sfx(ev.winner === this.myTeam ? 'round_win' : 'round_lose');
-        break;
-      }
+        return true;
+      case 'round_end':
+        this.onRoundEnd(ev.winner);
+        return true;
       case 'swap':
-        this.game.events.emit('hud:banner', { text: 'SWITCHING SIDES', color: '#ffffff', ttl: 4000 });
-        break;
+        this.banner('SWITCHING SIDES', '#ffffff', 4000);
+        return true;
       case 'match_end':
         this.onMatchEnd(ev.winner);
-        break;
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** Grenades going off. Smoke and fire render from the zone snapshot, so they only make a sound here. */
+  private handleNadeEvent(ev: GameEvent): void {
+    switch (ev.e) {
       case 'he_pop':
         if (ev.h) sfx('he_boom', { x: ev.x, y: ev.y }, this.listener); // heard only: coarse spot, draw nothing
         else this.onHePop(ev.x, ev.y);
@@ -543,11 +589,23 @@ export class GameScene extends Phaser.Scene {
         break;
       case 'smoke_pop':
         sfx('smoke_pop', { x: ev.x, y: ev.y }, this.listener);
-        break; // cloud itself renders from the zone snapshot
+        break;
       case 'molotov_ignite':
         sfx('molly_ignite', { x: ev.x, y: ev.y }, this.listener);
-        break; // fire renders from the zone snapshot
+        break;
     }
+  }
+
+  private onExploded(x: number, y: number): void {
+    if (!tabHidden()) this.onBombFx(x, y);
+    this.banner('THE BOMB HAS EXPLODED', '#ffb066', 3500);
+    sfx('c4_explosion'); // heard map-wide
+  }
+
+  private onRoundEnd(winner: TeamId): void {
+    const tWin = winner === 'T';
+    this.banner(tWin ? 'TERRORISTS WIN' : 'COUNTER-TERRORISTS WIN', tWin ? '#ffd280' : '#9cc4ff', 5000);
+    sfx(winner === this.myTeam ? 'round_win' : 'round_lose');
   }
 
   private onPlanted(ev: Extract<GameEvent, { e: 'planted' }>): void {

@@ -113,6 +113,17 @@ export class HudScene extends Phaser.Scene {
     this.scorePanel = this.add.container(0, 0).setVisible(false);
     this.matchEndPanel = this.add.container(0, 0).setVisible(false).setDepth(150);
 
+    this.bindKeys();
+    this.listenToGame();
+
+    this.scale.on('resize', () => {
+      this.layout();
+    });
+    this.layout();
+  }
+
+  /** B opens the buy menu; Tab shows the scoreboard while held. Ignored while typing in chat. */
+  private bindKeys(): void {
     const keyboard = this.input.keyboard;
     if (!keyboard) throw new Error('HudScene needs keyboard input enabled');
     keyboard.on('keydown-B', () => {
@@ -125,41 +136,30 @@ export class HudScene extends Phaser.Scene {
       this.scorePanel.setVisible(true);
     });
     keyboard.on('keyup-TAB', () => this.scorePanel.setVisible(false));
+  }
 
-    this.game.events.on('hud:self', this.onSelf);
-    this.game.events.on('hud:kill', this.onKill);
-    this.game.events.on('hud:hitmarker', this.onHitmarker);
-    this.game.events.on('hud:hurt', this.onHurt);
-    this.game.events.on('hud:banner', this.onBanner);
-    this.game.events.on('hud:roster', this.onRoster);
-    this.game.events.on('hud:spectate', this.onSpectate);
-    this.game.events.on('hud:ping', this.onPing);
-    this.game.events.on('hud:matchend', this.onMatchEnd);
-    this.game.events.on('chat:toggle', this.onChatToggle);
-    this.game.events.on('hud:mute', this.onMute);
-    this.game.events.on('hud:volume', this.onVolume);
-    // Phaser re-emits window blur; a Tab held while alt-tabbing away never sends its keyup
-    this.game.events.on('blur', this.onBlur);
+  /** Subscribes to the game scene's HUD events, and drops them again on shutdown. */
+  private listenToGame(): void {
+    const listeners: [string, (...args: never[]) => void][] = [
+      ['hud:self', this.onSelf],
+      ['hud:kill', this.onKill],
+      ['hud:hitmarker', this.onHitmarker],
+      ['hud:hurt', this.onHurt],
+      ['hud:banner', this.onBanner],
+      ['hud:roster', this.onRoster],
+      ['hud:spectate', this.onSpectate],
+      ['hud:ping', this.onPing],
+      ['hud:matchend', this.onMatchEnd],
+      ['chat:toggle', this.onChatToggle],
+      ['hud:mute', this.onMute],
+      ['hud:volume', this.onVolume],
+      // Phaser re-emits window blur; a Tab held while alt-tabbing away never sends its keyup
+      ['blur', this.onBlur],
+    ];
+    for (const [event, fn] of listeners) this.game.events.on(event, fn);
     this.events.once('shutdown', () => {
-      this.game.events.off('hud:self', this.onSelf);
-      this.game.events.off('hud:kill', this.onKill);
-      this.game.events.off('hud:hitmarker', this.onHitmarker);
-      this.game.events.off('hud:hurt', this.onHurt);
-      this.game.events.off('hud:banner', this.onBanner);
-      this.game.events.off('hud:roster', this.onRoster);
-      this.game.events.off('hud:spectate', this.onSpectate);
-      this.game.events.off('hud:ping', this.onPing);
-      this.game.events.off('hud:matchend', this.onMatchEnd);
-      this.game.events.off('chat:toggle', this.onChatToggle);
-      this.game.events.off('hud:mute', this.onMute);
-      this.game.events.off('hud:volume', this.onVolume);
-      this.game.events.off('blur', this.onBlur);
+      for (const [event, fn] of listeners) this.game.events.off(event, fn);
     });
-
-    this.scale.on('resize', () => {
-      this.layout();
-    });
-    this.layout();
   }
 
   private layout(): void {

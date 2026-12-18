@@ -67,6 +67,11 @@ export const CONSENT_KEY = 'cs2d:analytics';
 export function renderAnalytics(id, gameUrl) {
   if (!id) return '';
   const gameHost = new URL(gameUrl).hostname;
+  return analyticsSetup(id) + analyticsStartStop(id, gameHost) + ANALYTICS_SWITCH;
+}
+
+/** Opens the snippet: consent key, Do Not Track / GPC check and storage helpers. */
+function analyticsSetup(id) {
   return `    <script>
       (function () {
         var KEY = '${CONSENT_KEY}';
@@ -82,7 +87,12 @@ export function renderAnalytics(id, gameUrl) {
           try { localStorage.setItem(KEY, v); } catch (e) {}
         }
         function gtag() { window.dataLayer.push(arguments); }
-        function start() {
+`;
+}
+
+/** start() loads gtag.js and tracks Play clicks; stop() turns GA off and clears its cookies. */
+function analyticsStartStop(id, gameHost) {
+  return `        function start() {
           window[OFF] = false;
           if (started) return;
           started = true;
@@ -114,7 +124,11 @@ export function renderAnalytics(id, gameUrl) {
             }
           });
         }
-        if (!refused && stored() === 'on') start();
+`;
+}
+
+/** Closes the snippet: starts GA if allowed and wires the footer switch, also across tabs. */
+const ANALYTICS_SWITCH = `        if (!refused && stored() === 'on') start();
         document.addEventListener('DOMContentLoaded', function () {
           var box = document.getElementById('analytics-toggle');
           var status = document.getElementById('analytics-status');
@@ -139,7 +153,6 @@ export function renderAnalytics(id, gameUrl) {
         });
       })();
     </script>`;
-}
 
 /** Footer privacy note with the analytics switch; a one-liner when GA is off in this build. */
 export function renderPrivacy(id) {

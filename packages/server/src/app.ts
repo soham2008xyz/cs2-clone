@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { listMaps, parseClientMsg, PROTOCOL_VERSION, type ClientMsg, type JoinMsg, type TeamId } from '@cs2d/shared';
+import { listMaps, parseClientMsg, PROTOCOL_VERSION, type ClientMsg, type FillBotsMsg, type JoinMsg, type TeamId } from '@cs2d/shared';
 import { createRoomResponse } from './createRoom.js';
 import { ConnectionLimiter } from './connectionLimits.js';
 import { KeyedRateLimiter } from './rateLimit.js';
@@ -221,28 +221,40 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
       console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);
     };
 
-    const dispatch = (msg: ClientMsg): void => {
-      if (msg.t === 'join' && playerId === null) {
-        join(msg);
-      } else if (playerId === null) {
-        return; // must join before anything else
-      } else if (msg.t === 'i') {
-        room.handleInput(playerId, msg);
-      } else if (msg.t === 'buy') {
-        room.handleBuy(playerId, msg.item);
-      } else if (msg.t === 'bots') {
-        if (room.phase === 'waiting') {
-          room.fillBots(Math.min(5, Math.max(1, msg.perTeam ?? 5)), validDifficulty(msg.difficulty));
-        }
-      } else if (msg.t === 'team') {
-        room.setTeam(playerId, msg.team);
-        playerTeam = room.players.get(playerId)?.team ?? playerTeam; // setTeam may reject (wrong phase/team) — trust the room, not the wire
-      } else if (msg.t === 'chat') {
-        const name = room.players.get(playerId)?.name ?? 'Player';
-        room.broadcastChat(name, playerTeam, msg.text);
-      } else if (msg.t === 'ping') {
-        ws.send(JSON.stringify({ t: 'pong', t0: msg.t0 }));
+    /** Bots may only be added before the match starts; the count per team is clamped to 1..5. */
+    const fillBots = (msg: FillBotsMsg): void => {
+      if (room.phase !== 'waiting') return;
+      room.fillBots(Math.min(5, Math.max(1, msg.perTeam ?? 5)), validDifficulty(msg.difficulty));
+    };
+
+    /** A message from a player who has joined; a second join is ignored. */
+    const handleJoined = (id: number, msg: ClientMsg): void => {
+      switch (msg.t) {
+        case 'i':
+          room.handleInput(id, msg);
+          break;
+        case 'buy':
+          room.handleBuy(id, msg.item);
+          break;
+        case 'bots':
+          fillBots(msg);
+          break;
+        case 'team':
+          room.setTeam(id, msg.team);
+          playerTeam = room.players.get(id)?.team ?? playerTeam; // setTeam may reject (wrong phase/team) — trust the room, not the wire
+          break;
+        case 'chat':
+          room.broadcastChat(room.players.get(id)?.name ?? 'Player', playerTeam, msg.text);
+          break;
+        case 'ping':
+          ws.send(JSON.stringify({ t: 'pong', t0: msg.t0 }));
+          break;
       }
+    };
+
+    const dispatch = (msg: ClientMsg): void => {
+      if (playerId !== null) handleJoined(playerId, msg);
+      else if (msg.t === 'join') join(msg); // must join before anything else
     };
 
     const limiter = new ConnectionLimiter(Date.now());

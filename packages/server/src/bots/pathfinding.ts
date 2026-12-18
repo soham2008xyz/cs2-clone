@@ -162,13 +162,17 @@ export function findPath(map: CompiledMap, startPx: Vec2, goalPx: Vec2, isBlocke
   const state: SearchState = { nodes, open: new OpenHeap(), closed: new Set<number>(), blocked, gtx, gty };
 
   state.open.push(startKey, start.f);
+  return search(state, startKey);
+}
 
-  for (let iter = 0; iter < MAX_ITERATIONS && state.open.size > 0; iter++) {
-    const curKey = popLowest(state.open, nodes, state.closed);
-    if (curKey === -1) break;
-    const cur = nodes.get(curKey);
+/** Runs A* from the seeded open set until it reaches the goal tile, runs out of nodes or hits MAX_ITERATIONS. */
+function search(state: SearchState, startKey: number): Vec2[] {
+  const { nodes, open, closed, gtx, gty } = state;
+  for (let iter = 0; iter < MAX_ITERATIONS && open.size > 0; iter++) {
+    const curKey = popLowest(open, nodes, closed);
+    const cur = nodes.get(curKey); // undefined only for -1: the heap ran dry
     if (!cur) break;
-    state.closed.add(curKey);
+    closed.add(curKey);
 
     if (cur.tx === gtx && cur.ty === gty) return reconstructPath(nodes, curKey, startKey);
     expandNeighbors(state, cur, curKey);

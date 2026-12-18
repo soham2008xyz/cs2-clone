@@ -83,7 +83,7 @@ function matchSnap(room: Room, p: PlayerConn, bombVisible: boolean): MatchSnap {
 
 function selfState(room: Room, p: PlayerConn): SelfState {
   const slot = slotOf(p);
-  const s: SelfState = {
+  return {
     ammo: slot?.ammo ?? 0,
     reserve: slot?.reserve ?? 0,
     armor: p.armor,
@@ -91,18 +91,31 @@ function selfState(room: Room, p: PlayerConn): SelfState {
     slot: p.activeSlot,
     weapon: activeWeapon(p).id,
     reload: p.reloadEndTick > 0 ? p.reloadEndTick - room.tick : 0,
+    ...loadoutExtras(p),
+    ...timerExtras(room, p),
   };
-  if (p.primary) s.pw = p.primary.id;
-  if (p.secondary) s.sw = p.secondary.id;
+}
+
+/** Optional loadout fields, sent only when set to keep snapshots small. */
+function loadoutExtras(p: PlayerConn): Partial<SelfState> {
+  const x: Partial<SelfState> = {};
+  if (p.primary) x.pw = p.primary.id;
+  if (p.secondary) x.sw = p.secondary.id;
+  if (p.hasBomb) x.bomb = 1;
+  if (p.hasKit) x.kit = 1;
+  if (p.hasHelmet) x.helm = 1;
+  if (p.nades.length > 0) x.nades = p.nades;
+  return x;
+}
+
+/** Optional timing fields (fire cooldown, buy window, flash), sent only when active. */
+function timerExtras(room: Room, p: PlayerConn): Partial<SelfState> {
+  const x: Partial<SelfState> = {};
   const cd = p.nextShotTick - (room.tick + 1); // the next input runs on the next tick
-  if (cd > 0) s.cd = cd;
-  if (p.hasBomb) s.bomb = 1;
-  if (p.hasKit) s.kit = 1;
-  if (p.hasHelmet) s.helm = 1;
-  if (buyingAllowed(room, p)) s.buy = 1;
-  if (p.nades.length > 0) s.nades = p.nades;
-  if (p.blindUntilTick > room.tick) s.blind = p.blindUntilTick - room.tick;
-  return s;
+  if (cd > 0) x.cd = cd;
+  if (buyingAllowed(room, p)) x.buy = 1;
+  if (p.blindUntilTick > room.tick) x.blind = p.blindUntilTick - room.tick;
+  return x;
 }
 
 /**

@@ -97,11 +97,23 @@ export function isMuted(): boolean {
   return muted;
 }
 
+/** `params` with every unset field but `filterFreq` filled in. */
+function withDefaults(params: SynthParams): Required<Omit<SynthParams, 'filterFreq'>> {
+  return {
+    type: params.type ?? 'square',
+    freq: params.freq ?? 440,
+    slide: params.slide ?? 1,
+    duration: params.duration ?? 0.1,
+    attack: params.attack ?? 0.005,
+    volume: params.volume ?? 0.3,
+  };
+}
+
 /** Fire one synth voice. `pan` −1..1, `gainScale` 0..1, `delay` seconds. */
 export function play(params: SynthParams, pan = 0, gainScale = 1, delay = 0): void {
   const c = ensureCtx();
   if (c?.state !== 'running' || !master || muted || gainScale <= 0) return;
-  const { type = 'square', freq = 440, slide = 1, duration = 0.1, attack = 0.005, volume = 0.3 } = params;
+  const { type, freq, slide, duration, attack, volume } = withDefaults(params);
   const t0 = c.currentTime + delay;
 
   const g = c.createGain();
@@ -112,31 +124,37 @@ export function play(params: SynthParams, pan = 0, gainScale = 1, delay = 0): vo
   g.connect(panner);
   panner.connect(master);
 
-  if (type === 'noise') {
-    const len = Math.max(1, Math.ceil(c.sampleRate * duration));
-    const buf = c.createBuffer(1, len, c.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1; // NOSONAR - non-cryptographic: white-noise audio samples
-    const src = c.createBufferSource();
-    src.buffer = buf;
-    if (params.filterFreq) {
-      const f = c.createBiquadFilter();
-      f.type = 'lowpass';
-      f.frequency.value = params.filterFreq;
-      src.connect(f);
-      f.connect(g);
-    } else {
-      src.connect(g);
-    }
-    src.start(t0);
-    src.stop(t0 + duration);
+  const src = type === 'noise' ? noiseSource(c, g, duration, params.filterFreq) : toneSource(c, g, type, freq, slide, t0, duration);
+  src.start(t0);
+  src.stop(t0 + duration);
+}
+
+/** White noise into `out`, through a low-pass filter when `filterFreq` is set. */
+function noiseSource(c: AudioContext, out: AudioNode, duration: number, filterFreq?: number): AudioScheduledSourceNode {
+  const len = Math.max(1, Math.ceil(c.sampleRate * duration));
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1; // NOSONAR - non-cryptographic: white-noise audio samples
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  if (filterFreq) {
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = filterFreq;
+    src.connect(f);
+    f.connect(out);
   } else {
-    const osc = c.createOscillator();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t0);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(1, freq * slide), t0 + duration);
-    osc.connect(g);
-    osc.start(t0);
-    osc.stop(t0 + duration);
+    src.connect(out);
   }
+  return src;
+}
+
+/** An oscillator into `out` that slides from `freq` to `freq * slide` over `duration`. */
+function toneSource(c: AudioContext, out: AudioNode, type: OscillatorType, freq: number, slide: number, t0: number, duration: number): AudioScheduledSourceNode {
+  const osc = c.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t0);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(1, freq * slide), t0 + duration);
+  osc.connect(out);
+  return osc;
 }
