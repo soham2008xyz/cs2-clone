@@ -228,10 +228,10 @@ type OptionalChecks = Record<string, (v: unknown) => boolean>;
  * if any present field fails its check, so a message is all good or dropped.
  */
 function withOptional<M extends ClientMsg>(msg: M, v: Record<string, unknown>, checks: OptionalChecks): M | null {
-  const fields = new Map(Object.entries(v));
+  // Reads only the keys in `checks`, so extra fields in a message cost nothing.
   const picked: [string, unknown][] = [];
   for (const [key, ok] of Object.entries(checks)) {
-    const field = fields.get(key);
+    const field = Object.hasOwn(v, key) ? v[key] : undefined;
     if (field === undefined) continue;
     if (!ok(field)) return null;
     picked.push([key, field]);
