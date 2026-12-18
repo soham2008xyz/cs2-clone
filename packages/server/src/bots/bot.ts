@@ -10,7 +10,7 @@ import {
   type InputMsg,
   type Vec2,
 } from '@cs2d/shared';
-import { activeWeapon, type PlayerConn, type Room } from '../room.js';
+import { activeWeapon, slotOf, type PlayerConn, type Room, type WeaponSlot } from '../room.js';
 import { decideBotBuys } from './buy.js';
 import { findPath, smoothPath, type BlockedFn } from './pathfinding.js';
 
@@ -93,6 +93,16 @@ function steerToward(from: Vec2, to: Vec2, deadzone = 6): Omit<TickDecision, 'sw
 function gunSlotIfHoldingNade(p: PlayerConn): number | undefined {
   if (p.activeSlot !== 4) return undefined;
   return p.primary ? 1 : 2;
+}
+
+/** True when this gun slot holds no rounds at all, loaded or spare. */
+const isDry = (slot: WeaponSlot | null): boolean => !slot || (slot.ammo <= 0 && slot.reserve <= 0);
+
+/** Gun slot with rounds left other than the active one, else the knife (3). */
+function freshSlot(p: PlayerConn): 1 | 2 | 3 {
+  if (p.activeSlot !== 1 && !isDry(p.primary)) return 1;
+  if (p.activeSlot !== 2 && !isDry(p.secondary)) return 2;
+  return 3;
 }
 
 /** Solidity widened by active fire patches (goal tile stays reachable). */
@@ -183,7 +193,9 @@ export class BotController {
     // otherwise it plays the whole round pistol-only and never retries.
     if (room.roundNumber === this.boughtRound || !room.canBuy(this.playerId)) return;
     this.boughtRound = room.roundNumber;
-    for (const item of decideBotBuys(p.money, p.team, p.hasKit)) room.handleBuy(this.playerId, item);
+    // survivors keep guns without a refill, so a dry primary counts as none
+    const heldPrimary = p.primary && !isDry(p.primary) ? p.primary.id : null;
+    for (const item of decideBotBuys(p.money, p.team, p.hasKit, heldPrimary)) room.handleBuy(this.playerId, item);
   }
 
   /**
@@ -221,17 +233,41 @@ export class BotController {
     }
     const jitter = (Math.random() * 2 - 1) * this.params().aimJitter; // NOSONAR - non-cryptographic: humanizing aim error
     const aim = Math.atan2(enemy.pos.y - p.pos.y, enemy.pos.x - p.pos.x) + jitter;
+    const dry = this.outOfAmmo(p, enemy.pos, aim);
+    if (dry) return dry;
     const engagingTicks = tick - this.targetSeenTick - this.params().reactionTicks;
     const firing = engagingTicks >= 0 && this.wantsToFire(activeWeapon(p).auto, engagingTicks);
     // don't fistfight holding a grenade
     return { buttons: firing ? BTN.ATTACK : 0, aim, switchSlot: gunSlotIfHoldingNade(p) };
   }
 
+  /**
+   * Active gun can't shoot. With nothing left in it, swap to a gun that still
+   * has rounds, else draw the knife and close in. With spare rounds, back away
+   * from the enemy while reloading. Null when the gun is ready.
+   */
+  private outOfAmmo(p: PlayerConn, enemyPos: Vec2, aim: number): TickDecision | null {
+    if (p.activeSlot === 3) {
+      // knife out: rush, and stab once in reach. The knife is semi-auto, so
+      // release the button between stabs or only the first press counts.
+      const stab = dist(p.pos, enemyPos) <= activeWeapon(p).range && (p.prevButtons & BTN.ATTACK) === 0;
+      return { buttons: steerToward(p.pos, enemyPos).buttons | (stab ? BTN.ATTACK : 0), aim };
+    }
+    const slot = slotOf(p);
+    if (!slot || slot.ammo > 0) return null;
+    if (slot.reserve <= 0) {
+      const next = freshSlot(p);
+      return { buttons: next === 3 ? steerToward(p.pos, enemyPos).buttons : 0, aim, switchSlot: next };
+    }
+    const away = { x: 2 * p.pos.x - enemyPos.x, y: 2 * p.pos.y - enemyPos.y };
+    return { buttons: steerToward(p.pos, away).buttons | BTN.RELOAD, aim };
+  }
+
   /** No enemy in sight: throw utility if lined up, otherwise walk the path and plant/defuse on arrival. */
   private roam(room: Room, p: PlayerConn, tick: number, blind: boolean): TickDecision {
     this.targetId = null;
     const toss = blind ? null : this.utilityThrow(room, p, tick);
-    if (toss !== null) return this.tossDecision(room, p, toss, tick);
+    if (toss) return toss;
 
     const switchSlot = gunSlotIfHoldingNade(p); // back to a gun after throwing
     if (this.unstick && tick < this.unstickUntil && dist(p.pos, this.unstick) > 1) {
@@ -265,36 +301,37 @@ export class BotController {
   }
 
   /**
-   * Throw the next carried smoke/flash at a matching map anchor for the site
-   * we're executing toward. Returns the throw aim angle, or null to pass.
+   * Throw a carried smoke/flash at a matching map anchor for the site we're
+   * executing toward. The room always throws the front grenade, so when the
+   * wanted one sits further back, draw grenades and press 4 again (which
+   * cycles them) until it's in front. Then hold it while the room's draw
+   * delay runs (ATTACK is ignored until p.nextShotTick) and throw. Null to pass.
    */
-  private utilityThrow(room: Room, p: PlayerConn, tick: number): number | null {
+  private utilityThrow(room: Room, p: PlayerConn, tick: number): TickDecision | null {
     if (room.phase !== 'live' || this.throwsThisRound >= MAX_THROWS_PER_ROUND) return null;
     if (tick - this.lastThrowTick < THROW_COOLDOWN_TICKS) return null;
     if ((p.prevButtons & BTN.ATTACK) !== 0) return null; // room requires a fresh press too
-    const kind = p.nades[0]; // room always throws the front grenade
-    if (kind !== 'smoke' && kind !== 'flash') return null;
-    for (const spot of room.map.utilitySpots) {
-      if (spot.kind !== kind || spot.site !== this.assignedSite) continue;
-      const d = dist(p.pos, spot.pos);
-      if (d < THROW_BAND_MIN || d > THROW_BAND_MAX) continue;
-      if (!hasLineOfSight(p.pos, spot.pos, room.map, [], THROW_BAND_MAX + 100)) continue;
-      return Math.atan2(spot.pos.y - p.pos.y, spot.pos.x - p.pos.x);
-    }
-    return null;
-  }
-
-  /**
-   * Draw the grenade first, hold it while the room's draw delay runs, then
-   * throw: the room ignores ATTACK until p.nextShotTick.
-   */
-  private tossDecision(room: Room, p: PlayerConn, aim: number, tick: number): TickDecision {
-    if (p.activeSlot !== 4) return { buttons: 0, aim, switchSlot: 4 };
+    const spot = this.throwSpot(room, p);
+    if (!spot) return null;
+    const aim = Math.atan2(spot.pos.y - p.pos.y, spot.pos.x - p.pos.x);
+    if (p.activeSlot !== 4 || p.nades[0] !== spot.kind) return { buttons: 0, aim, switchSlot: 4 }; // draw, then cycle
     if (room.tick < p.nextShotTick) return { buttons: 0, aim };
     this.throwsThisRound++;
     this.lastThrowTick = tick;
     return { buttons: BTN.ATTACK, aim };
   }
+
+  /** First in-range, visible anchor for this site whose grenade kind the bot carries, or null. */
+  private throwSpot(room: Room, p: PlayerConn) {
+    for (const spot of room.map.utilitySpots) {
+      if (spot.site !== this.assignedSite || !p.nades.includes(spot.kind)) continue;
+      const d = dist(p.pos, spot.pos);
+      if (d < THROW_BAND_MIN || d > THROW_BAND_MAX) continue;
+      if (hasLineOfSight(p.pos, spot.pos, room.map, [], THROW_BAND_MAX + 100)) return spot;
+    }
+    return null;
+  }
+
 
   private computeGoal(room: Room, p: PlayerConn, tick: number): Vec2 | null {
     const map = room.map;
