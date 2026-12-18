@@ -322,14 +322,7 @@ export class GameScene extends Phaser.Scene {
           match: this.match,
         });
       }
-      for (const ev of msg.ev ?? []) {
-        // a single event this build can't handle must not drop the rest of the batch
-        try {
-          this.handleEvent(ev);
-        } catch (err) {
-          console.warn('[net] skipped event %s:', String(ev.e), err);
-        }
-      }
+      this.handleEvents(msg.ev ?? []);
     };
     this.conn.onClose = (code, reason) => {
       this.onConnectionLost(code, reason);
@@ -457,6 +450,17 @@ export class GameScene extends Phaser.Scene {
 
   private nameOf(id: number): string {
     return this.roster.get(id)?.name ?? `#${id}`;
+  }
+
+  /** Runs each event on its own, so one this build can't handle doesn't drop the rest of the batch. */
+  private handleEvents(events: GameEvent[]): void {
+    for (const ev of events) {
+      try {
+        this.handleEvent(ev);
+      } catch (err) {
+        console.warn('[net] skipped event %s:', String(ev.e), err);
+      }
+    }
   }
 
   private handleEvent(ev: GameEvent): void {
