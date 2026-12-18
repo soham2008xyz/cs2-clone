@@ -34,12 +34,13 @@
 ## Build, CI, deploy quirks
 
 - CI (`.github/workflows/test.yml`, Node 24) installs with `npm ci --ignore-scripts`. It skips the esbuild postinstall on purpose.
-- CI then runs `test:coverage`, `typecheck` (all packages, tests included), `lint` and `test:integration`.
-- After that, CI builds the client and runs `test:smoke`.
+- CI has three jobs:
+  - `test` runs `test:coverage`, `typecheck` (all packages, tests included) and `lint`, builds the client, runs `test:smoke`, then `test:site` and `build:site` (the static landing page in `site/`, plain Node, no deps). It uploads the lcov files as the `coverage` artifact.
+  - `integration` runs `test:integration` on its own runner, beside `test`.
+  - `sonar` waits for `test`, downloads `coverage` and runs the SonarCloud scan, beside `integration`.
 - `SONAR_TOKEN` is set only on the token check and scan steps, never job-wide.
-- The Sonar scan runs only if the token is set, so PRs from forks skip it.
-- The job has a 15-minute timeout. A new push to a PR cancels its older run.
-- CI also runs `test:site` and `build:site` (the static landing page in `site/`, plain Node, no deps).
+- The `sonar` job skips its steps when the token is unset, so PRs from forks skip the scan.
+- Each job has a 15-minute timeout. A new push to a PR cancels its older run.
 - Landing page (`.github/workflows/pages.yml`): pushes to `main` touching `site/**` or `README.md` deploy `site/dist` to GitHub Pages. The controls table is generated from README's `## Controls` table, and the build fails if that table disappears.
 - Render (`render.yaml`, free tier):
   - `buildCommand` is `npm ci --include=dev --ignore-scripts && npm run build`.
