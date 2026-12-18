@@ -24,7 +24,7 @@ import {
   type ZoneSnap,
 } from '@cs2d/shared';
 import { playerTexture } from './BootScene.js';
-import { nadeColor, teamChatColor } from './presentation.js';
+import { nadeColor, teamChatColor, teamTag } from './presentation.js';
 import { cameraZoom } from '../render/cameraZoom.js';
 import { sfx } from '../audio/sfx.js';
 import { changeVolume, toggleMute, unlockAudio } from '../audio/synth.js';
@@ -337,7 +337,7 @@ export class GameScene extends Phaser.Scene {
       this.onConnectionLost(code, reason);
     };
     this.conn.onChat = (msg) => {
-      appendChatLine(msg.from, msg.text, teamChatColor(msg.team), msg.team ?? '');
+      appendChatLine(msg.from, msg.text, teamChatColor(msg.team), teamTag(msg.team));
     };
     this.conn.onPong = (msg) => {
       this.game.events.emit('hud:ping', Math.round(performance.now() - msg.t0));
@@ -711,7 +711,7 @@ export class GameScene extends Phaser.Scene {
     if (!info) return null;
     const sprite = this.add.sprite(-100, -100, playerTexture(this, info.team));
     const label = this.add
-      .text(-100, -100, info.name, { fontFamily: 'monospace', fontSize: '11px', color: '#ffffffcc' })
+      .text(-100, -100, teamTag(info.team) + info.name, { fontFamily: 'monospace', fontSize: '11px', color: '#ffffffcc' })
       .setOrigin(0.5, 1.6)
       .setShadow(1, 1, '#000', 2);
     const friendly = id === this.myId || info.team === this.myTeam;

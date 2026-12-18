@@ -47,8 +47,8 @@ describe('chat line team tag and fade', () => {
   });
 
   it('puts the team letter in front of the name, so colour is not the only cue', () => {
-    appendChatLine('Ann', 'rush B', '#ffd280', 'T');
-    appendChatLine('Bob', 'ok', '#9cc4ff', 'CT');
+    appendChatLine('Ann', 'rush B', '#ffd280', '[T] ');
+    appendChatLine('Bob', 'ok', '#9cc4ff', '[CT] ');
     appendChatLine('Server', 'warmup', '#aaa');
     const lines = [...document.getElementById('chat-log')!.children].map((c) => c.textContent);
     expect(lines).toEqual(['[T] Ann: rush B', '[CT] Bob: ok', 'Server: warmup']);

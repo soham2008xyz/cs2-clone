@@ -228,6 +228,14 @@ describe('GameScene.update — entities and camera', () => {
     expect(g.enemyLayer.calls.filter((c) => c.method === 'add')).toHaveLength(2);
   });
 
+  it('tags each name label with the player team', () => {
+    sampled.set(2, remote(100, 200));
+    sampled.set(3, remote(300, 400));
+    g.update(0, 0);
+    expect(g.entities.get(2)?.label.text).toBe('[T] Mate');
+    expect(g.entities.get(3)?.label.text).toBe('[CT] Enemy');
+  });
+
   it('hides a remote entity once it drops out of the snapshot instead of freezing it', () => {
     sampled.set(3, remote(300, 400));
     g.update(0, 0);

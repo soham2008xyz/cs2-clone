@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MatchSnap, SelfState } from '@cs2d/shared';
-import { buyBlockedReason, hpLabel, killfeedColor, nadeColor, teamChatColor, weaponLines } from '../src/scenes/presentation.js';
+import { buyBlockedReason, hpLabel, killfeedColor, nadeColor, teamChatColor, teamTag, weaponLines } from '../src/scenes/presentation.js';
 
 const self = (over: Partial<SelfState> = {}): SelfState => ({
   ammo: 20,
@@ -60,6 +60,15 @@ describe('killfeedColor', () => {
     expect(killfeedColor({ meKiller: true, meVictim: false })).toBe('#ffd76b');
     expect(killfeedColor({ meKiller: false, meVictim: true })).toBe('#ff6b6b');
     expect(killfeedColor({ meKiller: false, meVictim: false })).toBe('#dddddd');
+  });
+});
+
+describe('teamTag', () => {
+  it('marks each team with a letter tag and leaves spectators/system untagged', () => {
+    expect(teamTag('T')).toBe('[T] ');
+    expect(teamTag('CT')).toBe('[CT] ');
+    expect(teamTag(null)).toBe('');
+    expect(teamTag(undefined)).toBe('');
   });
 });
 

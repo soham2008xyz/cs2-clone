@@ -341,7 +341,7 @@ describe('GameScene.create — connection lifecycle', () => {
   it('shows chat lines in the sender team colour and answers pongs with the round trip', () => {
     s.create();
     s.conn.onChat({ from: 'Ann', text: 'rush b', team: 'CT' });
-    expect(appendChatLine).toHaveBeenCalledWith('Ann', 'rush b', expect.any(String), 'CT');
+    expect(appendChatLine).toHaveBeenCalledWith('Ann', 'rush b', expect.any(String), '[CT] ');
 
     vi.spyOn(performance, 'now').mockReturnValue(1000);
     s.conn.onPong({ t0: 940 });

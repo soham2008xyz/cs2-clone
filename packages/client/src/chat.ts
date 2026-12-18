@@ -75,14 +75,14 @@ export function teardownChat(): void {
 }
 
 /**
- * Adds a line to the log. `tag` (such as "T" or "CT") goes in front of the name, so
- * teams differ by more than colour. The line fades after CHAT_LINE_TTL_MS; CSS keeps
+ * Adds a line to the log. `tag` (see `teamTag`, such as "[T] ") goes in front of the
+ * name, so teams differ by more than colour. The line fades after CHAT_LINE_TTL_MS; CSS keeps
  * faded lines visible while the chat box is open.
  */
 export function appendChatLine(from: string, text: string, color: string, tag = ''): void {
   const line = document.createElement('div');
   line.style.color = color;
-  line.textContent = `${tag ? `[${tag}] ` : ''}${from}: ${text}`;
+  line.textContent = `${tag}${from}: ${text}`;
   logEl.appendChild(line);
   while (logEl.children.length > CHAT_MAX_LINES) logEl.firstElementChild?.remove();
   setTimeout(() => line.classList.add('faded'), CHAT_LINE_TTL_MS);
