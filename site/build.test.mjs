@@ -11,8 +11,11 @@ import {
   DEFAULT_SITE_URL,
   build,
   checkUrl,
+  escapeHtml,
   parseControls,
   renderAnalytics,
+  renderControls,
+  renderInline,
   renderKey,
   renderPage,
   renderPrivacy,
@@ -41,6 +44,53 @@ test('parseControls reads only the Controls table, without header or separator',
     ['Tab (hold)', 'Scoreboard'],
     ['1 / 2', 'Primary / secondary'],
   ]);
+});
+
+test('parseControls keeps escaped pipes inside a cell', () => {
+  const readme = '## Controls\n\n| Key | Action |\n| --- | --- |\n| \\| | Pipe key |\n| X | a \\| b |\n';
+  assert.deepEqual(parseControls(readme), [
+    ['|', 'Pipe key'],
+    ['X', 'a | b'],
+  ]);
+});
+
+test('renderInline escapes HTML and renders code spans and bold', () => {
+  assert.equal(renderInline('a <b> & c'), 'a &lt;b&gt; &amp; c');
+  assert.equal(renderInline('**Kevlar** ($650)'), '<strong>Kevlar</strong> ($650)');
+  assert.equal(renderInline('type `/help` now'), 'type <code>/help</code> now');
+  assert.equal(renderInline('`**x**`'), '<code>**x**</code>', 'no bold inside code');
+  assert.equal(renderInline('a * b ** c'), 'a * b ** c', 'lone stars stay');
+});
+
+test('renderPage inserts values with $ patterns as written', () => {
+  const values = ["$&", '$$', "$'", '$`', '$1'];
+  for (const v of values) {
+    const out = renderPage('{{CONTROLS}}|{{GAME_URL}}', { gameUrl: `https://x.test/${v}`, repoUrl: 'b', siteUrl: 'c', controls: v });
+    assert.equal(out, `${v}|${escapeHtml(`https://x.test/${v}`)}`, v);
+  }
+});
+
+const DOLLAR_README = [
+  '## Controls',
+  '',
+  '| Key | Action |',
+  '| --- | --- |',
+  "| B | Buy ($'s shown in menu) |",
+  '| K | Kit && more $& stuff |',
+  '| P | Pay $$5 |',
+  '| \\| | Pipe key |',
+  '| D | Buy **Kevlar** with `B` |',
+  '',
+].join('\n');
+
+test('controls with $&, $$, $\' and \\| reach the page as written', () => {
+  const controls = renderControls(parseControls(DOLLAR_README));
+  const html = renderPage('<table>\n{{CONTROLS}}\n</table>', { gameUrl: 'a', repoUrl: 'b', siteUrl: 'c', controls });
+  assert.ok(html.includes('<td>Buy ($&#39;s shown in menu)</td>'), html);
+  assert.ok(html.includes('<td>Kit &amp;&amp; more $&amp; stuff</td>'), html);
+  assert.ok(html.includes('<td>Pay $$5</td>'), html);
+  assert.ok(html.includes('<td><kbd>|</kbd></td><td>Pipe key</td>'), html);
+  assert.ok(html.includes('<td>Buy <strong>Kevlar</strong> with <code>B</code></td>'), html);
 });
 
 test('parseControls fails loudly when the section is missing', () => {
