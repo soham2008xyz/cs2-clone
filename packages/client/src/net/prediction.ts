@@ -41,7 +41,7 @@ export class Predictor {
    * freeze snapshot clears) so the press edge of the next replay always knows
    * what the server saw last.
    */
-  private sent: Array<{ s: number; b: number }> = [];
+  private sent: { s: number; b: number }[] = [];
   /** Buttons of the previous input, for G and attack press edges. */
   private prevButtons = 0;
 
