@@ -59,7 +59,7 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 ### Server (`packages/server`)
 
 - `app.ts` (`startServer`, started by the thin `index.ts`) is plain `node:http` plus `ws`. It serves `GET /rooms` (the Render health check) and `POST /rooms`, upgrades websockets with `?room=CODE`, and serves the built client for any other GET with an SPA fallback.
-- `RoomManager` creates and reaps `Room`s, which have 4-letter codes. `Room` (about 1300 lines) owns everything per match: phases (`waiting → freeze → live → planted → round_end → match_end`), economy, buy rules, bomb, grenades and zones, drops and pickups, and snapshots.
+- `RoomManager` creates and reaps `Room`s, which have 4-letter codes. `Room` owns the state and the tick for one match: phases (`waiting → freeze → live → planted → round_end → match_end`) and `step()` stay in `room.ts`. Each area's rules live in `room/*.ts` (`players`, `buy`, `items`, `bomb`, `rounds`, `combat`, `grenades`, `snapshots`, `afk`) as functions that take the `Room`; shared types are in `room/types.ts`.
 - Bots (`bots/`) are `PlayerConn`s with `ws: null`. `bot.think()` produces the same `InputMsg`s a client sends, and they go through `Room.handleInput`. Never give bots a side door into state. `pathfinding.ts` works on the compiled map grid.
 - `lagcomp.ts` keeps one second of positions. On a shot, `Room` rewinds targets to `clientSeenTick − INTERP_DELAY_TICKS`, so hits match what the shooter saw.
 
