@@ -200,8 +200,8 @@ export function checkWinConditions(room: Room): void {
   else if (reason) endRound(room, reason);
 }
 
-/** Why the round is over this tick, or null while it goes on. */
-function roundOverReason(room: Room): RoundEndReason | null {
+/** Why the round is over this tick (a RoundEndReason), or null while it goes on. */
+function roundOverReason(room: Room) {
   if (room.phase === 'live') {
     if (wipedOut(room, 'T')) return 'elimination_ct';
     if (wipedOut(room, 'CT')) return 'elimination_t';

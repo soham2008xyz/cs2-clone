@@ -39,8 +39,9 @@ const FIRE_MAX_AIR_SEC = 2;
 export function throwGrenade(room: Room, p: PlayerConn, input: InputMsg): void {
   if (room.phase === 'freeze') return;
   if ((p.prevButtons & BTN.ATTACK) !== 0) return; // one throw per fresh press
-  const kind = p.nades.shift() as GrenadeKind | undefined;
-  if (kind === undefined) return;
+  const next = p.nades.shift();
+  if (next === undefined) return;
+  const kind = next as GrenadeKind;
 
   const def = getGrenade(kind);
   const vel = fromAngle(input.a, GRENADE_THROW_SPEED);

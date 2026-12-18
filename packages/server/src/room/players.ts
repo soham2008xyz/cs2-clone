@@ -115,7 +115,8 @@ export function addPlayer(room: Room, ws: WebSocket | null, name: string, reques
   return player;
 }
 
-export function removePlayer(room: Room, id: number): TeamId | null {
+/** Returns the departing player's team, or null if unknown (typed on Room.removePlayer). */
+export function removePlayer(room: Room, id: number) {
   const p = room.players.get(id);
   if (p?.hasBomb) dropBomb(room, p);
   room.players.delete(id);
