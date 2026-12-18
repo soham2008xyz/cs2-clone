@@ -115,8 +115,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     }
 
     if (url.pathname === '/rooms' && req.method === 'GET') {
+      const body = JSON.stringify({ maps: listMaps(), rooms: manager.list() }); // before the headers, so a throw can still answer 500
       res.writeHead(200, { 'content-type': 'application/json', ...cors });
-      res.end(JSON.stringify({ maps: listMaps(), rooms: manager.list() }));
+      res.end(body);
       return;
     }
 
@@ -140,7 +141,11 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     handleRequest(req, res).catch((err: unknown) => {
       // a failed request must not become an unhandled rejection that ends the process
       console.warn(`[http] request failed: ${err instanceof Error ? err.message : String(err)}`);
-      if (!res.headersSent) res.writeHead(500, cors);
+      if (res.headersSent) {
+        res.destroy(); // a 200 is already on its way: cut it off rather than end it as if complete
+        return;
+      }
+      res.writeHead(500, cors);
       res.end();
     });
   });
