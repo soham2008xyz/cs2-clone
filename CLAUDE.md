@@ -20,6 +20,7 @@ npm run test:coverage     # same, with lcov for Sonar
 npm run test:integration  # scripts/integration-{round,bots,malformed}.mjs (spawn a real server on a free port)
 npm run test:smoke        # after a build: the server serves index.html and its bundle
 npm run typecheck             # tsc --noEmit over src + test in all three packages
+npm run lint                  # ESLint (eslint.config.mjs), the rules Codacy runs
 npm run build:site            # static landing page (site/) → site/dist
 npm run test:site             # node:test for the landing page build
 ```
@@ -33,7 +34,7 @@ npm test -w @cs2d/shared -- -t "name substring"
 npm run test:watch -w @cs2d/shared    # watch mode (shared only)
 ```
 
-There is no lint or format script, and ESLint is not installed. `eslint.config.mjs` holds the rules Codacy runs on each PR; its header says how to run it locally (typescript-eslint does not yet support TypeScript 7, so it needs a separate install). `.editorconfig` covers formatting.
+`npm run lint` runs ESLint with `eslint.config.mjs`, the same rules Codacy runs on each PR. There is no format script; `.editorconfig` covers formatting. TypeScript stays on ~6.0 because typescript-eslint 8 supports only versions below 6.1 (Dependabot ignores newer ones).
 
 Other scripts:
 

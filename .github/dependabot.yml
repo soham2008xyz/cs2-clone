@@ -33,6 +33,15 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      lint-group:
+        patterns:
+          - "eslint"
+          - "@eslint/*"
+          - "@typescript-eslint/*"
+          - "eslint-plugin-*"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       # Phaser 4 is a renderer rewrite; migrating is a deliberate project, not a bump.
       - dependency-name: "phaser"
@@ -44,6 +53,11 @@ updates:
       - dependency-name: "@types/node"
         update-types:
           - "version-update:semver-major"
+      # typescript-eslint 8 (eslint.config.mjs) supports TypeScript only below 6.1.
+      # Lift this once a typescript-eslint release supports the newer TypeScript.
+      - dependency-name: "typescript"
+        versions:
+          - ">=6.1.0"
     labels:
       - "dependencies"
 

@@ -1,12 +1,9 @@
-// ESLint 9 rules for Codacy, which reads this file when its ESLint 9 tool is set to
-// "Configuration file" (repository → Code patterns). Without it Codacy runs its default
+// ESLint 9 rules: `npm run lint` runs them, and so does Codacy once its ESLint 9 tool is set to
+// "Configuration file" (repository → Code patterns). Without this file Codacy runs its default
 // rules, which read TypeScript without type info and flag many false issues.
 //
-// The repo does not install ESLint: typescript-eslint 8 supports TypeScript only below 6.1,
-// and the packages use TypeScript 7. To run it locally, install these in a separate folder:
-//   eslint@9 @eslint/js@9 @typescript-eslint/parser@8 @typescript-eslint/eslint-plugin@8
-//   eslint-plugin-security typescript@~6.0
-// then run that folder's eslint with `-c eslint.config.mjs` from the repo root.
+// typescript-eslint 8 supports TypeScript only below 6.1, which is why the packages pin
+// TypeScript ~6.0 and Dependabot ignores 6.1 and up (.github/dependabot.yml).
 import js from '@eslint/js';
 import tsPlugin from '@typescript-eslint/eslint-plugin';
 import security from 'eslint-plugin-security';
