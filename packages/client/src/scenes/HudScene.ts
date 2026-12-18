@@ -140,7 +140,7 @@ export class HudScene extends Phaser.Scene {
 
   /** Subscribes to the game scene's HUD events, and drops them again on shutdown. */
   private listenToGame(): void {
-    const listeners: [string, (...args: never[]) => void][] = [
+    const listeners: [string, Parameters<Phaser.Events.EventEmitter['on']>[1]][] = [
       ['hud:self', this.onSelf],
       ['hud:kill', this.onKill],
       ['hud:hitmarker', this.onHitmarker],

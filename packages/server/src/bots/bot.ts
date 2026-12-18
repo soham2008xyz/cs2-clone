@@ -341,7 +341,7 @@ export class BotController {
   }
 
   /** Post-plant: CTs converge on the bomb, Ts guard wherever it was planted (not their assigned site). */
-  private postPlantGoal(room: Room, p: PlayerConn): Vec2 | null {
+  private postPlantGoal(room: Room, p: PlayerConn) {
     const bombPos = room.bombInfo.pos;
     if (p.team === 'CT') return bombPos;
     return this.isHoldingBomb(room, p.pos, bombPos) ? null : bombPos;

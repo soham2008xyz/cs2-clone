@@ -5,7 +5,6 @@ import {
   type ClientMsg,
   type PongMsg,
   type RosterMsg,
-  type ServerMsg,
   type SnapshotMsg,
   type WelcomeMsg,
   validateServerMsg,
@@ -34,7 +33,7 @@ const ignore = (): void => undefined;
  * Checks a decoded frame. Returns null for a message type this client does not know
  * (a newer server's), and throws for anything else that is not a valid message.
  */
-function readServerMsg(raw: unknown): ServerMsg | null {
+function readServerMsg(raw: unknown) {
   if (typeof raw !== 'object' || raw === null) throw new Error('frame is not a message object');
   const t = (raw as { t?: unknown }).t;
   if (typeof t !== 'string' || !SERVER_MSG_TYPES.has(t)) return null; // a newer server's message: not ours to read

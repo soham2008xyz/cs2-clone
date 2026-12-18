@@ -100,16 +100,18 @@ const MALFORMED_CASES = [
   { label: 'non-object JSON', frames: ['null', '5', '[]', '"s"', 'not json'] },
 ];
 
-/** Sends each case's frames on a fresh socket; the server must stay up after every one. */
+/** Sends one case's frames on a fresh socket; the server must stay up after it. */
+async function checkMalformedCase(code, { label, frames }) {
+  const ws = await openWs(code);
+  for (const f of frames) ws.send(typeof f === 'string' ? f : JSON.stringify(f));
+  await sleep(150);
+  ws.close();
+  check(await alive(), `server died after: ${label}`);
+  console.log(`✓ survived: ${label}`);
+}
+
 async function checkMalformedMessages(code) {
-  for (const { label, frames } of MALFORMED_CASES) {
-    const ws = await openWs(code);
-    for (const f of frames) ws.send(typeof f === 'string' ? f : JSON.stringify(f));
-    await sleep(150);
-    ws.close();
-    check(await alive(), `server died after: ${label}`);
-    console.log(`✓ survived: ${label}`);
-  }
+  for (const c of MALFORMED_CASES) await checkMalformedCase(code, c);
 }
 
 /** Raw protocol abuse: an invalid opcode (on a real and an unknown room) and an oversized frame. */
