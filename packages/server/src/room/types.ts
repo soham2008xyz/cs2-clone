@@ -164,6 +164,16 @@ export const fallbackSlot = (p: PlayerConn): PlayerConn['activeSlot'] => {
   return 3;
 };
 
+/** Draw delay after any slot change before the new weapon can fire. */
+export const DRAW_TICKS = sec(0.25);
+
+/** Every slot change goes through here: it cancels a reload in progress and starts the draw delay. */
+export function equipSlot(p: PlayerConn, slot: PlayerConn['activeSlot'], tick: number): void {
+  p.activeSlot = slot;
+  p.reloadEndTick = 0;
+  p.nextShotTick = Math.max(p.nextShotTick, tick + DRAW_TICKS);
+}
+
 export const activeWeapon = (p: PlayerConn): WeaponDef => {
   const slot = slotOf(p);
   return getWeapon(slot ? slot.id : 'knife');
