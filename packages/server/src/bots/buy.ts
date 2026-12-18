@@ -1,12 +1,12 @@
 import { getWeapon, type TeamId } from '@cs2d/shared';
 
-const PRIMARY: Record<TeamId, string> = { T: 'ak47', CT: 'm4a4' };
-const SMG: Record<TeamId, string> = { T: 'mac10', CT: 'mp9' };
+/** Guns a bot considers, best first: the team's rifle, then its smg. */
+const teamGuns = (team: TeamId): string[] => (team === 'T' ? ['ak47', 'mac10'] : ['m4a4', 'mp9']);
 
 /** The gun to buy: the best affordable one, unless it would not beat the primary already held. */
 function weaponToBuy(money: number, team: TeamId, heldPrimary: string | null): string | null {
   const heldPrice = heldPrimary ? getWeapon(heldPrimary).price : 0;
-  for (const id of [PRIMARY[team], SMG[team]]) {
+  for (const id of teamGuns(team)) {
     const price = getWeapon(id).price;
     if (money >= price) return price > heldPrice ? id : null;
   }

@@ -317,8 +317,8 @@ export class BotController {
     return { buttons: BTN.ATTACK, aim, switchSlot: p.activeSlot === 4 ? undefined : 4 };
   }
 
-  /** First in-range, visible anchor for this site whose grenade kind the bot carries. */
-  private throwSpot(room: Room, p: PlayerConn): CompiledMap['utilitySpots'][number] | null {
+  /** First in-range, visible anchor for this site whose grenade kind the bot carries, or null. */
+  private throwSpot(room: Room, p: PlayerConn) {
     for (const spot of room.map.utilitySpots) {
       if (spot.site !== this.assignedSite || !p.nades.includes(spot.kind)) continue;
       const d = dist(p.pos, spot.pos);
