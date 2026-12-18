@@ -5,6 +5,7 @@ import {
   loadoutMobility,
   stepMovement,
   switchLoadoutSlot,
+  throwLoadoutGrenade,
   TICK_DT,
   type CompiledMap,
   type InputMsg,
@@ -12,22 +13,20 @@ import {
   type Vec2,
 } from '@cs2d/shared';
 
-interface PendingInput {
-  input: InputMsg;
-  canMove: boolean;
-}
-
 /** Knife out, nothing else: the speed the client assumed before it knew its loadout. */
 const BARE: Loadout = { slot: 3, nades: 0 };
+const HISTORY_CAP = 240; // 4s of inputs
+
+const pressed = (b: number, prev: number, bit: number): boolean => (b & bit) !== 0 && (prev & bit) === 0;
 
 /**
  * Client-side prediction: applies local inputs immediately using the same
  * shared stepMovement() the server runs, then reconciles against
  * authoritative snapshots by replaying unacknowledged inputs.
  *
- * It also predicts the loadout: an input's `w` (slot switch) and a fresh G
- * press (drop) set the mobility of that input and later ones, as the server
- * applies both before it moves (#149).
+ * It also predicts the loadout with the server's rules, in the server's
+ * order: switch slot (`w`), drop on a fresh G, move with the held weapon's
+ * mobility, then throw on a fresh attack in slot 4 (#149).
  */
 export class Predictor {
   pos: Vec2 = { x: 0, y: 0 };
@@ -36,11 +35,15 @@ export class Predictor {
   loadout: Loadout = BARE;
   /** Server's loadout as of the last acked input. */
   private serverLoadout: Loadout = BARE;
-  /** Buttons of the previous input, for G's press edge. */
+  private pending: InputMsg[] = [];
+  /**
+   * Buttons of every recent input, kept apart from `pending` (which a death or
+   * freeze snapshot clears) so the press edge of the next replay always knows
+   * what the server saw last.
+   */
+  private sent: Array<{ s: number; b: number }> = [];
+  /** Buttons of the previous input, for G and attack press edges. */
   private prevButtons = 0;
-  /** Buttons of the last input the server acked. */
-  private serverPrevButtons = 0;
-  private pending: PendingInput[] = [];
 
   constructor(private readonly map: CompiledMap) {}
 
@@ -53,37 +56,39 @@ export class Predictor {
 
   applyLocal(input: InputMsg, canMove: boolean): void {
     this.step(input, canMove);
-    this.pending.push({ input, canMove });
-    if (this.pending.length > 240) this.pending.shift(); // 4s safety cap
+    this.pending.push(input);
+    if (this.pending.length > HISTORY_CAP) this.pending.shift();
+    this.sent.push({ s: input.s, b: input.b });
+    if (this.sent.length > HISTORY_CAP) this.sent.shift();
   }
 
   /**
    * Reset to the server's authoritative state, replay unacked inputs.
    * `loadout` is the server's as of `ackSeq` (from the same snapshot); without
-   * one, the last known server loadout stands.
+   * one, the last known server loadout stands. `canMove` false (dead or
+   * frozen) drops the unacked inputs instead of replaying them.
    */
-  reconcile(serverPos: Vec2, ackSeq: number, alive: boolean, loadout?: Loadout): void {
+  reconcile(serverPos: Vec2, ackSeq: number, canMove: boolean, loadout?: Loadout): void {
     if (loadout) this.serverLoadout = loadout;
     this.loadout = this.serverLoadout;
-    const acked = this.pending.filter((p) => p.input.s <= ackSeq).at(-1);
-    if (acked) this.serverPrevButtons = acked.input.b;
-    this.prevButtons = this.serverPrevButtons;
-    this.pending = this.pending.filter((p) => p.input.s > ackSeq);
+    this.sent = this.sent.filter((h) => h.s >= ackSeq);
+    this.prevButtons = this.sent.find((h) => h.s === ackSeq)?.b ?? this.prevButtons;
+    this.pending = this.pending.filter((input) => input.s > ackSeq);
     this.pos = { x: serverPos.x, y: serverPos.y };
-    if (!alive) {
+    if (!canMove) {
       this.pending = [];
       return;
     }
-    for (const { input, canMove } of this.pending) this.step(input, canMove);
+    for (const input of this.pending) this.step(input, true);
   }
 
-  /** One input, in the server's order: switch slot, drop on a fresh G, then move with the held weapon's mobility. */
   private step(input: InputMsg, canMove: boolean): void {
-    this.loadout = switchLoadoutSlot(this.loadout, input.w);
-    if ((input.b & BTN.DROP) !== 0 && (this.prevButtons & BTN.DROP) === 0) this.loadout = dropLoadoutWeapon(this.loadout);
+    const prev = this.prevButtons;
     this.prevButtons = input.b;
-    if (canMove) {
-      this.pos = stepMovement(this.pos, buttonsToMove(input.b), loadoutMobility(this.loadout), this.map, TICK_DT);
-    }
+    this.loadout = switchLoadoutSlot(this.loadout, input.w);
+    if (pressed(input.b, prev, BTN.DROP)) this.loadout = dropLoadoutWeapon(this.loadout);
+    if (!canMove) return; // dead (server skips the input) or frozen (no movement, no throws)
+    this.pos = stepMovement(this.pos, buttonsToMove(input.b), loadoutMobility(this.loadout), this.map, TICK_DT);
+    if (pressed(input.b, prev, BTN.ATTACK)) this.loadout = throwLoadoutGrenade(this.loadout);
   }
 }

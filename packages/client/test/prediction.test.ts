@@ -143,3 +143,57 @@ describe('Predictor: dropping the held gun sets the mobility of that input', () 
     expect(predictor.pos).toEqual(step(serverPos, 'glock', HELD));
   });
 });
+
+describe('Predictor: review follow-ups', () => {
+  const step = (from: Vec2, weapon: string, b: number = BTN.RIGHT): Vec2 =>
+    stepMovement(from, buttonsToMove(b), getWeapon(weapon).mobility, arena(), TICK_DT);
+  const rifle = { slot: 1, primary: 'ak47', secondary: 'glock', nades: 0 };
+  const HELD = BTN.RIGHT | BTN.DROP;
+
+  it('keeps the G press history when a freeze snapshot clears pending inputs', () => {
+    const predictor = new Predictor(arena());
+    predictor.reconcile({ x: 100, y: 100 }, 0, true, rifle);
+    predictor.applyLocal(predictor.buildInput(BTN.RIGHT, 0, 0), false); // s=1
+    predictor.applyLocal(predictor.buildInput(HELD, 0, 0), false); // s=2 presses G
+    predictor.reconcile({ x: 100, y: 100 }, 1, false, rifle); // freeze: pending cleared before s=2 is acked
+    predictor.applyLocal(predictor.buildInput(HELD, 0, 0), true); // s=3 holds G, round now live
+
+    // server dropped the AK on s=2; s=3 must not drop the pistol too
+    predictor.reconcile({ x: 100, y: 100 }, 2, true, { slot: 2, secondary: 'glock', nades: 0 });
+    expect(predictor.loadout.slot).toBe(2);
+  });
+
+  it('replays inputs sent before the client saw the round go live, as the server moves them', () => {
+    const predictor = new Predictor(arena());
+    const start: Vec2 = { x: 100, y: 100 };
+    predictor.reconcile(start, 0, true, rifle);
+    predictor.applyLocal(predictor.buildInput(BTN.RIGHT, 0, 0), false); // client still thinks freeze
+    expect(predictor.pos).toEqual(start);
+    predictor.reconcile(start, 0, true, rifle); // live snapshot, input not acked yet
+    expect(predictor.pos).toEqual(step(start, 'ak47'));
+  });
+
+  it('moves at grenade (knife) speed on the throw, then at the gun\'s speed after the last grenade', () => {
+    const predictor = new Predictor(arena());
+    const start: Vec2 = { x: 100, y: 100 };
+    const THROW = BTN.RIGHT | BTN.ATTACK;
+    predictor.reconcile(start, 0, true, { slot: 4, primary: 'ak47', nades: 1 });
+    predictor.applyLocal(predictor.buildInput(THROW, 0, 0), true); // throws the last nade after moving
+    predictor.applyLocal(predictor.buildInput(BTN.RIGHT, 0, 0), true); // AK back out
+
+    expect(predictor.pos).toEqual(step(step(start, 'knife', THROW), 'ak47'));
+    expect(predictor.loadout).toEqual({ slot: 1, primary: 'ak47', nades: 0 });
+  });
+
+  it('throws once per press, and not while frozen', () => {
+    const predictor = new Predictor(arena());
+    const THROW = BTN.RIGHT | BTN.ATTACK;
+    predictor.reconcile({ x: 100, y: 100 }, 0, true, { slot: 4, primary: 'ak47', nades: 2 });
+    predictor.applyLocal(predictor.buildInput(THROW, 0, 0), false); // frozen: no throw
+    expect(predictor.loadout.nades).toBe(2);
+    predictor.applyLocal(predictor.buildInput(0, 0, 0), true);
+    predictor.applyLocal(predictor.buildInput(THROW, 0, 0), true); // throw
+    predictor.applyLocal(predictor.buildInput(THROW, 0, 0), true); // held: no second throw
+    expect(predictor.loadout).toEqual({ slot: 4, primary: 'ak47', nades: 1 });
+  });
+});

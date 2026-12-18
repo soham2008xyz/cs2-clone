@@ -43,6 +43,14 @@ export function dropLoadoutWeapon(l: Loadout): Loadout {
   return { ...rest, slot: fallbackLoadoutSlot(rest) };
 }
 
+/** The loadout after a grenade leaves the hand: one fewer, and the gun comes back out after the last one. */
+export function throwLoadoutGrenade(l: Loadout): Loadout {
+  if (l.slot !== 4 || l.nades <= 0) return l;
+  const nades = l.nades - 1;
+  if (nades > 0) return { ...l, nades };
+  return { ...l, nades, slot: l.primary ? 1 : 2 };
+}
+
 /** Id of the weapon that sets speed: the gun in slot 1 or 2, else the knife (grenades move at knife speed). */
 export function loadoutWeaponId(l: Loadout): string {
   if (l.slot === 1 && l.primary) return l.primary;

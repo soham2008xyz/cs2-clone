@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canHoldSlot, dropLoadoutWeapon, getWeapon, loadoutFromSelf, loadoutMobility, switchLoadoutSlot, type Loadout } from '../src/index.js';
+import { canHoldSlot, dropLoadoutWeapon, getWeapon, throwLoadoutGrenade, loadoutFromSelf, loadoutMobility, switchLoadoutSlot, type Loadout } from '../src/index.js';
 
 const rifleAndPistol: Loadout = { slot: 1, primary: 'ak47', secondary: 'glock', nades: 0 };
 
@@ -51,5 +51,21 @@ describe('dropLoadoutWeapon', () => {
   it('leaves the knife and grenades in hand', () => {
     expect(dropLoadoutWeapon({ ...rifleAndPistol, slot: 3 })).toEqual({ ...rifleAndPistol, slot: 3 });
     expect(dropLoadoutWeapon({ ...rifleAndPistol, slot: 4, nades: 1 })).toEqual({ ...rifleAndPistol, slot: 4, nades: 1 });
+  });
+});
+
+describe('throwLoadoutGrenade', () => {
+  it('uses up a grenade and keeps slot 4 while grenades remain', () => {
+    expect(throwLoadoutGrenade({ slot: 4, primary: 'ak47', nades: 2 })).toEqual({ slot: 4, primary: 'ak47', nades: 1 });
+  });
+
+  it('after the last grenade, goes back to the primary, else slot 2', () => {
+    expect(throwLoadoutGrenade({ slot: 4, primary: 'ak47', secondary: 'glock', nades: 1 })).toEqual({ slot: 1, primary: 'ak47', secondary: 'glock', nades: 0 });
+    expect(throwLoadoutGrenade({ slot: 4, secondary: 'glock', nades: 1 })).toEqual({ slot: 2, secondary: 'glock', nades: 0 });
+  });
+
+  it('does nothing outside slot 4 or with no grenades', () => {
+    expect(throwLoadoutGrenade(rifleAndPistol)).toBe(rifleAndPistol);
+    expect(throwLoadoutGrenade({ slot: 4, nades: 0 })).toEqual({ slot: 4, nades: 0 });
   });
 });
