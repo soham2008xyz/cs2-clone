@@ -166,6 +166,15 @@ describe('bot out of ammo', () => {
     expect(human.hp).toBeLessThan(100);
   });
 
+  it('keeps stabbing an enemy that survives the first knife hit', () => {
+    const { room, bot, human } = emptyPistol();
+    bot.activeSlot = 3;
+    human.pos = { x: 330, y: 200 }; // inside knife reach
+    human.armor = 100;
+    stepUntil(room, () => bot.kills > 0, 240); // one 55-damage stab can't kill from 100 hp
+    expect(bot.kills).toBe(1);
+  });
+
   it('backs off and reloads when only the magazine is empty', () => {
     const { room, bot, human } = emptyPistol();
     bot.secondary = { id: 'usp', ammo: 0, reserve: 12 };
@@ -174,6 +183,19 @@ describe('bot out of ammo', () => {
     expect(bot.activeSlot).toBe(2);
     expect(bot.reloadEndTick).toBeGreaterThan(0);
     expect(dist(bot.pos, human.pos)).toBeGreaterThan(before);
+  });
+});
+
+describe('bot buying', () => {
+  it('replaces a kept rifle that has no ammo left', () => {
+    const { room, bot } = live('testarena');
+    bot.primary = { id: 'ak47', ammo: 0, reserve: 0 };
+    bot.money = 5000;
+    bot.alive = true;
+    stepUntil(room, () => room.phase === 'round_end' || room.phase === 'match_end', 3000);
+    stepUntil(room, () => room.phase === 'freeze' || room.phase === 'live', 600);
+    step(room, 2);
+    expect(bot.primary?.ammo).toBeGreaterThan(0);
   });
 });
 

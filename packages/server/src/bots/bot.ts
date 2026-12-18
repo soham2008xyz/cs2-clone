@@ -193,7 +193,9 @@ export class BotController {
     // otherwise it plays the whole round pistol-only and never retries.
     if (room.roundNumber === this.boughtRound || !room.canBuy(this.playerId)) return;
     this.boughtRound = room.roundNumber;
-    for (const item of decideBotBuys(p.money, p.team, p.hasKit, p.primary?.id ?? null)) room.handleBuy(this.playerId, item);
+    // survivors keep guns without a refill, so a dry primary counts as none
+    const heldPrimary = p.primary && !isDry(p.primary) ? p.primary.id : null;
+    for (const item of decideBotBuys(p.money, p.team, p.hasKit, heldPrimary)) room.handleBuy(this.playerId, item);
   }
 
   /**
@@ -246,9 +248,10 @@ export class BotController {
    */
   private outOfAmmo(p: PlayerConn, enemyPos: Vec2, aim: number): TickDecision | null {
     if (p.activeSlot === 3) {
-      // knife out: rush, and stab once in reach
-      const inReach = dist(p.pos, enemyPos) <= activeWeapon(p).range;
-      return { buttons: steerToward(p.pos, enemyPos).buttons | (inReach ? BTN.ATTACK : 0), aim };
+      // knife out: rush, and stab once in reach. The knife is semi-auto, so
+      // release the button between stabs or only the first press counts.
+      const stab = dist(p.pos, enemyPos) <= activeWeapon(p).range && (p.prevButtons & BTN.ATTACK) === 0;
+      return { buttons: steerToward(p.pos, enemyPos).buttons | (stab ? BTN.ATTACK : 0), aim };
     }
     const slot = slotOf(p);
     if (!slot || slot.ammo > 0) return null;
