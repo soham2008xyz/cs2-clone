@@ -34,6 +34,12 @@ describe('loadoutMobility', () => {
   });
 });
 
+describe('loadoutMobility — unknown weapon', () => {
+  it('moves at knife speed with a gun this build does not know, instead of throwing', () => {
+    expect(loadoutMobility({ slot: 1, primary: 'railgun', nades: 0 })).toBe(getWeapon('knife').mobility);
+  });
+});
+
 describe('loadoutFromSelf', () => {
   it('reads the slot, guns and grenade count from SelfState', () => {
     const l = loadoutFromSelf({ ammo: 30, reserve: 90, armor: 0, money: 0, slot: 1, weapon: 'ak47', reload: 0, pw: 'ak47', sw: 'glock', nades: ['flash'] });

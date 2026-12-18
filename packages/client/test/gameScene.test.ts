@@ -152,7 +152,7 @@ describe('GameScene.update — input', () => {
   });
 
   it('keeps sending inputs while holding a weapon this build does not know', () => {
-    g.me = { ammo: 1, reserve: 0, armor: 0, money: 0, slot: 1, weapon: 'railgun', reload: 0 } as never;
+    g.predictor.reconcile(g.predictor.pos, 0, true, { slot: 1, primary: 'railgun', nades: 0 });
     g.update(0, TICK_MS);
     expect(g.conn.send).toHaveBeenCalledTimes(1);
   });
