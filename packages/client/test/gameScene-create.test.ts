@@ -36,6 +36,8 @@ interface Conn {
 
 interface Scene {
   conn: Conn;
+  cameras: { main: FakeObject };
+  scale: FakeEmitter & { width: number; height: number };
   create(): void;
   game: { events: FakeEmitter };
   events: FakeEmitter;
@@ -93,6 +95,7 @@ beforeEach(() => {
     add: factory.add,
     make: { graphics: () => fakeObject() },
     cameras: { main: fakeObject() },
+    scale: Object.assign(new FakeEmitter(), { width: 1600, height: 900 }),
     game: { events: new FakeEmitter() },
     events: new FakeEmitter(),
     input: {
@@ -159,6 +162,39 @@ describe('GameScene.create — setup', () => {
     expect(evt).toBe('pointerdown');
     fn();
     expect(unlockAudio).toHaveBeenCalled();
+  });
+});
+
+describe('GameScene.create — camera zoom (#144)', () => {
+  const lastZoom = (): unknown => s.cameras.main.calls.findLast((c) => c.method === 'setZoom')?.args[0];
+  const resizeTo = (width: number, height: number): void => {
+    Object.assign(s.scale, { width, height });
+    s.scale.emit('resize');
+  };
+
+  it('fits the 1280×720 world view to the canvas at create and on every resize', () => {
+    s.create();
+    expect(lastZoom()).toBe(1.25); // 1600×900
+    resizeTo(1280, 720);
+    expect(lastZoom()).toBe(1);
+    resizeTo(3840, 2160);
+    expect(lastZoom()).toBe(3); // same 1280 px of world width as the 1280×720 window
+  });
+
+  it('crops the long side of a window with another aspect ratio', () => {
+    s.create();
+    resizeTo(3440, 1440); // ultrawide: width decides, height is cropped
+    expect(lastZoom()).toBeCloseTo(3440 / 1280);
+    resizeTo(1000, 1000); // square: height decides, width is cropped
+    expect(lastZoom()).toBeCloseTo(1000 / 720);
+  });
+
+  it('stops listening for resizes once the scene shuts down', () => {
+    s.create();
+    s.events.emit('shutdown');
+    const before = s.cameras.main.calls.length;
+    resizeTo(3840, 2160);
+    expect(s.cameras.main.calls.length).toBe(before);
   });
 });
 
