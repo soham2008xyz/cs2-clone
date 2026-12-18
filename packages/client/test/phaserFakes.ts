@@ -48,8 +48,7 @@ export function fakeObject(props: Record<string, unknown> = {}): FakeObject {
 export const methodsCalled = (o: FakeObject): string[] => o.calls.map((c) => c.method);
 
 /** `scene.add` stand-in: every factory call returns a fresh fake, remembered in `created`. */
-export function fakeFactory(): { add: FakeObject; created: FakeObject[] } {
-  const created: FakeObject[] = [];
+export function fakeFactory(created: FakeObject[] = []): { add: FakeObject; created: FakeObject[] } {
   const add = new Proxy(
     {},
     {
@@ -67,6 +66,34 @@ export function fakeFactory(): { add: FakeObject; created: FakeObject[] } {
     },
   );
   return { add: add as FakeObject, created };
+}
+
+/**
+ * A stable stand-in that forwards every access to the object last passed to `set`.
+ * Lets a shared harness export a `const` that tests use as if it were a fresh object per test.
+ */
+export function liveRef<T extends object>(): { ref: T; set: (value: T) => void } {
+  let current = {} as T;
+  const ref = new Proxy({} as T, {
+    get: (_t, key) => Reflect.get(current, key, current),
+    set: (_t, key, value) => Reflect.set(current, key, value, current),
+    has: (_t, key) => Reflect.has(current, key),
+    deleteProperty: (_t, key) => Reflect.deleteProperty(current, key),
+    defineProperty: (_t, key, desc) => Reflect.defineProperty(current, key, desc),
+    getOwnPropertyDescriptor: (_t, key) => {
+      const desc = Reflect.getOwnPropertyDescriptor(current, key);
+      // A proxy may not report a property as non-configurable unless its target has it too.
+      return desc && { ...desc, configurable: true };
+    },
+    ownKeys: () => Reflect.ownKeys(current),
+    getPrototypeOf: () => Reflect.getPrototypeOf(current),
+  });
+  return {
+    ref,
+    set: (value) => {
+      current = value;
+    },
+  };
 }
 
 type Handler = (...args: unknown[]) => void;
