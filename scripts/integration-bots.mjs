@@ -1,15 +1,14 @@
 // Bot-vs-bot smoke test: fills a fast-timed room to 5v5 with bots and watches
 // several rounds complete autonomously (buying, pathing, engaging, plant/defuse)
-// without the server crashing or the match stalling.
+// without the server crashing or the match stalling. Runs one match per map the
+// menu offers (GET /rooms, minus the dev-only testarena), all at once on one
+// server: the matches wait on round timers, not CPU.
 //   node scripts/integration-bots.mjs
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+//   CS2D_ITEST_MAP=mirage,inferno node scripts/integration-bots.mjs   # only these maps
 import WebSocket from 'ws';
+import { spawnServer } from './lib/spawn-server.mjs';
 
-const PORT = 8092;
-// which map the bot-vs-bot match runs on (CI uses dust2; e.g. CS2D_ITEST_MAP=mirage or inferno)
-const MAP = process.env.CS2D_ITEST_MAP ?? 'dust2';
-const TSX_CLI = fileURLToPath(new URL('../node_modules/tsx/dist/cli.mjs', import.meta.url));
+let PORT; // picked by the OS; set once the server is up
 /** Collapse CR/LF so values from the server can't forge extra log lines. */
 const oneLine = (v) => String(v).replaceAll(/[\r\n]+/g, ' ');
 /** ws delivers Buffer, ArrayBuffer or (fragmented) Buffer[]; decode any of them as UTF-8. */
@@ -22,10 +21,13 @@ const fail = (msg) => {
 const ok = (msg) => console.log(`✓ ${oneLine(msg)}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// testarena is the 1v1 round-test map: no buy-time utility anchors, and the menu hides it
+const SKIP_BY_DEFAULT = new Set(['testarena']);
+
 let server;
-let ws;
+const sockets = new Set();
 function cleanup() {
-  ws?.close();
+  for (const s of sockets) s.close();
   server?.kill();
   setTimeout(() => {
     server?.kill('SIGKILL'); // don't leave a lingering process holding the port
@@ -44,43 +46,59 @@ async function waitFor(desc, cond, timeoutMs = 20000) {
 }
 
 async function main() {
-  // run tsx's CLI with this same node binary (not via npx or PATH): no wrapper
-  // cold-start, and kill() reaches the node process that actually holds the port
-  server = spawn(process.execPath, [TSX_CLI, 'packages/server/src/index.ts'], {
-    env: { ...process.env, PORT: String(PORT), CS2D_FAST: '1', CS2D_AFK_ROUNDS: '0' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const srvTail = [];
-  const logSrv = (tag) => (d) => {
-    srvTail.push(String(d));
-    if (srvTail.length > 40) srvTail.shift();
-    if (tag === 'srv-err') process.stdout.write(`[${tag}] ${d}`);
-  };
-  server.stdout.on('data', logSrv('srv'));
-  server.stderr.on('data', logSrv('srv-err'));
-  let serverExit = null;
-  server.on('exit', (code, signal) => (serverExit = { code, signal }));
-  // cold tsx compile on a loaded machine can take well over 15s
-  await waitFor('server up', () => {
-    if (serverExit) {
-      throw new Error(
-        `server exited before ready (code ${serverExit.code}, signal ${serverExit.signal})\n${srvTail.join('')}`,
-      );
-    }
-    return fetch(`http://localhost:${PORT}`).then(() => true).catch(() => false);
-  }, 60000);
-  await sleep(200);
+  const srv = await spawnServer({ env: { CS2D_FAST: '1', CS2D_AFK_ROUNDS: '0' } });
+  server = srv.proc;
+  PORT = srv.port;
+  ok(`server up on :${PORT}`);
 
+  const listRes = await fetch(`http://localhost:${PORT}/rooms`);
+  if (!listRes.ok) return fail(`GET /rooms returned ${listRes.status}`);
+  const { maps: registered } = await listRes.json();
+  const maps = process.env.CS2D_ITEST_MAP
+    ? process.env.CS2D_ITEST_MAP.split(',').map((m) => m.trim())
+    : registered.filter((m) => !SKIP_BY_DEFAULT.has(m));
+  if (!maps?.length) return fail('no maps to test');
+  for (const m of maps) if (!registered.includes(m)) return fail(`map ${m} is not registered (${registered.join(', ')})`);
+
+  const results = await Promise.allSettled(maps.map((map) => playMap(map)));
+  let failed = false;
+  results.forEach((r, i) => {
+    console.log(`\n— ${maps[i]} —`);
+    if (r.status === 'fulfilled') return console.log(r.value.join('\n'));
+    failed = true;
+    console.log(r.reason.log.join('\n'));
+    console.error(`✗ ${maps[i]}: ${r.reason.cause?.stack ?? r.reason.cause}`);
+  });
+  if (failed) return fail('bot match failed on at least one map (see above)');
+  console.log(`\nALL BOT INTEGRATION CHECKS PASSED (${maps.join(', ')})`);
+  cleanup();
+}
+
+/** Plays one bot match on MAP; resolves with its log lines, rejects with { log, cause }. */
+async function playMap(MAP) {
+  const log = [];
+  try {
+    await runMatch(MAP, log);
+    return log;
+  } catch (cause) {
+    throw { log, cause };
+  }
+}
+
+async function runMatch(MAP, log) {
+  const ok = (msg) => log.push(`✓ ${oneLine(msg)}`);
   const createRes = await fetch(`http://localhost:${PORT}/rooms`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ map: MAP, backfillBots: false }),
   });
+  if (!createRes.ok) throw new Error(`POST /rooms (${MAP}) returned ${createRes.status}`);
   const { code: roomCode } = await createRes.json();
   ok(`created room ${roomCode} (${MAP})`);
 
-  let state = { roster: [], match: null, rounds: [], nadeThrows: 0 };
-  ws = new WebSocket(`ws://localhost:${PORT}?room=${roomCode}`);
+  const state = { roster: [], match: null, rounds: [], nadeThrows: 0 };
+  const ws = new WebSocket(`ws://localhost:${PORT}?room=${roomCode}`);
+  sockets.add(ws);
   await new Promise((resolve, reject) => {
     ws.on('open', () => {
       ws.send(JSON.stringify({ t: 'join', name: 'Observer', team: 'T' }));
@@ -106,7 +124,7 @@ async function main() {
   await waitFor('roster fills to 5v5', () => state.roster.length === 10, 5000);
   const t = state.roster.filter((r) => r.team === 'T').length;
   const ct = state.roster.filter((r) => r.team === 'CT').length;
-  if (t !== 5 || ct !== 5) return fail(`expected 5v5, got T=${t} CT=${ct}`);
+  if (t !== 5 || ct !== 5) throw new Error(`${MAP}: expected 5v5, got T=${t} CT=${ct}`);
   ok(`filled to 5v5 (${state.roster.map((r) => r.name).join(', ')})`);
 
   await waitFor('match leaves warmup', () => state.match?.ph && state.match.ph !== 'waiting', 10000);
@@ -131,14 +149,14 @@ async function main() {
   // both sides to win without making this flaky (a legitimate sweep is possible)
   const tWins = state.rounds.filter((r) => r.winner === 'T').length;
   const ctWins = state.rounds.filter((r) => r.winner === 'CT').length;
-  console.log(`  T wins: ${tWins}, CT wins: ${ctWins} (over ${state.rounds.length} rounds)`);
+  log.push(`  T wins: ${tWins}, CT wins: ${ctWins} (over ${state.rounds.length} rounds)`);
 
   // bots buy utility from round 2 on and throw it at map anchors while executing
-  if (state.nadeThrows === 0) return fail('no bot threw any utility over the observed rounds');
+  if (state.nadeThrows === 0) throw new Error(`${MAP}: no bot threw any utility over the observed rounds`);
   ok(`bots threw utility ${state.nadeThrows} time(s) at map anchors`);
 
-  console.log('\nALL BOT INTEGRATION CHECKS PASSED');
-  cleanup();
+  ws.close(); // leave the room; it empties and the manager reaps it
+  sockets.delete(ws);
 }
 
 try {
