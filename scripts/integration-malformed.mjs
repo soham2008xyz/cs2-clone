@@ -1,14 +1,12 @@
 // Sends malformed client messages and a corrupt raw frame to a real server,
 // then checks it still answers GET /rooms and still serves the room.
 //   node scripts/integration-malformed.mjs
-import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
-import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { spawnServer } from './lib/spawn-server.mjs';
 
-const PORT = 8093;
-const TSX_CLI = fileURLToPath(new URL('../node_modules/tsx/dist/cli.mjs', import.meta.url));
-const base = `http://localhost:${PORT}`;
+let PORT; // picked by the OS; set once the server is up
+let base;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let server;
@@ -33,14 +31,6 @@ async function alive() {
   } catch {
     return false;
   }
-}
-
-/** Poll until the server answers, up to `tries` attempts. */
-async function waitForServer(tries = 60) {
-  if (await alive()) return true;
-  if (tries <= 1) return false;
-  await sleep(250);
-  return waitForServer(tries - 1);
 }
 
 function openWs(code) {
@@ -75,15 +65,17 @@ function sendBadFrame(code) {
 }
 
 async function main() {
-  server = spawn(process.execPath, [TSX_CLI, 'packages/server/src/index.ts'], {
-    env: { ...process.env, PORT: String(PORT), CS2D_FAST: '1' },
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
+  const srv = await spawnServer({ env: { CS2D_FAST: '1' } });
+  server = srv.proc;
+  PORT = srv.port;
+  base = `http://localhost:${PORT}`;
   server.on('exit', (c) => (exited = c ?? 1));
-  if (!(await waitForServer())) return fail('server did not start');
+  if (!(await alive())) return fail('server started but GET /rooms failed');
 
   const created = await fetch(`${base}/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ map: 'testarena' }) });
+  if (!created.ok) return fail(`POST /rooms returned ${created.status}`);
   const { code } = await created.json();
+  if (typeof code !== 'string' || !code) return fail('POST /rooms returned no room code');
 
   const cases = [
     { label: 'join without name', frames: [{ t: 'join' }] },

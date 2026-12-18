@@ -149,7 +149,8 @@ kevlar) makes that armor absorb 15% more, and CTs can buy a **Defuse Kit**
 ```bash
 npm test                              # shared + server unit tests
 node scripts/integration-round.mjs    # 2-client round/economy/utility e2e test
-node scripts/integration-bots.mjs     # 5v5 bot-vs-bot autonomous play test
+node scripts/integration-bots.mjs     # 5v5 bot-vs-bot play on every map
+npm run test:smoke                    # after npm run build: server serves the built client
 npm run test:site                     # landing page build
 ```
 
