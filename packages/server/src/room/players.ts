@@ -37,44 +37,51 @@ interface TeamCount {
 }
 
 /**
- * Players per side. Slots held for a resume count toward `all` but not `humans`:
+ * Players on one side. Slots held for a resume count toward `all` but not `humans`:
  * the person rejoining without a token is often the one who left that slot.
  */
-function teamCounts(room: Room, exclude?: PlayerConn): Record<TeamId, TeamCount> {
-  const c: Record<TeamId, TeamCount> = { T: { all: 0, humans: 0 }, CT: { all: 0, humans: 0 } };
+function sideCount(room: Room, team: TeamId, exclude?: PlayerConn): TeamCount {
+  const count: TeamCount = { all: 0, humans: 0 };
   for (const p of room.players.values()) {
-    if (p === exclude) continue;
-    c[p.team].all++;
-    if (!room.bots.has(p.id) && p.disconnectedAtTick === undefined) c[p.team].humans++;
+    if (p === exclude || p.team !== team) continue;
+    count.all++;
+    if (!room.bots.has(p.id) && p.disconnectedAtTick === undefined) count.humans++;
   }
-  return c;
+  return count;
+}
+
+/** True when one more human on `team` keeps the sides' humans at most one apart. */
+function humansFair(room: Room, team: TeamId, exclude?: PlayerConn): boolean {
+  return sideCount(room, team, exclude).humans <= sideCount(room, other(team), exclude).humans;
 }
 
 /**
  * Auto pick: a side below TEAM_CAP, then the one with fewer humans (humansFirst) or fewer
  * players overall, then the other count, then T.
  */
-function autoTeam(c: Record<TeamId, TeamCount>, humansFirst: boolean): TeamId {
-  const tOpen = c.T.all < TEAM_CAP;
-  const ctOpen = c.CT.all < TEAM_CAP;
+function autoTeam(room: Room, humansFirst: boolean): TeamId {
+  const t = sideCount(room, 'T');
+  const ct = sideCount(room, 'CT');
+  const tOpen = t.all < TEAM_CAP;
+  const ctOpen = ct.all < TEAM_CAP;
   if (tOpen !== ctOpen) return tOpen ? 'T' : 'CT';
-  const [a, b]: (keyof TeamCount)[] = humansFirst ? ['humans', 'all'] : ['all', 'humans'];
-  if (c.T[a] !== c.CT[a]) return c.T[a] < c.CT[a] ? 'T' : 'CT';
-  return c.T[b] <= c.CT[b] ? 'T' : 'CT';
+  const rank = (s: TeamCount): [number, number] => (humansFirst ? [s.humans, s.all] : [s.all, s.humans]);
+  const [t0, t1] = rank(t);
+  const [ct0, ct1] = rank(ct);
+  if (t0 !== ct0) return t0 < ct0 ? 'T' : 'CT';
+  return t1 <= ct1 ? 'T' : 'CT';
 }
 
 /**
  * The team a joiner gets. A request is granted while its side is below TEAM_CAP and, for a
  * human (`balance`), while it leaves the sides' humans at most one apart; otherwise auto.
  */
-function pickTeam(room: Room, requested: TeamId | undefined, balance: boolean): TeamId {
-  const c = teamCounts(room);
+function pickTeam(room: Room, balance: boolean, requested?: TeamId): TeamId {
   if (requested === 'T' || requested === 'CT') {
-    const fits = c[requested].all < TEAM_CAP;
-    const fair = !balance || c[requested].humans <= c[other(requested)].humans;
-    if (fits && fair) return requested;
+    const fits = sideCount(room, requested).all < TEAM_CAP;
+    if (fits && (!balance || humansFair(room, requested))) return requested;
   }
-  return autoTeam(c, balance);
+  return autoTeam(room, balance);
 }
 
 /** Late joiners start with their team's average money, never below START_MONEY. */
@@ -120,11 +127,10 @@ export function botToReplace(room: Room, requestedTeam?: TeamId): PlayerConn | n
 export function addHuman(room: Room, ws: WebSocket | null, name: string, requestedTeam?: TeamId): PlayerConn {
   if (!room.isFull) return addPlayer(room, ws, name, requestedTeam, true);
   // both sides sit at TEAM_CAP: weigh only the human balance, then take a bot's seat
-  const c = teamCounts(room);
   const wanted =
-    (requestedTeam === 'T' || requestedTeam === 'CT') && c[requestedTeam].humans <= c[other(requestedTeam)].humans
+    (requestedTeam === 'T' || requestedTeam === 'CT') && humansFair(room, requestedTeam)
       ? requestedTeam
-      : autoTeam(c, true);
+      : autoTeam(room, true);
   const victim = botToReplace(room, wanted);
   if (!victim) throw new RoomFullError();
   removePlayer(room, victim.id); // drops the bomb if the bot had it
@@ -135,16 +141,10 @@ export function addHuman(room: Room, ws: WebSocket | null, name: string, request
  * Seats a player. A side never goes past TEAM_CAP; with `balance` (human joins) a request that
  * would put the sides' humans more than one apart falls back to auto.
  */
-export function addPlayer(
-  room: Room,
-  ws: WebSocket | null,
-  name: string,
-  requestedTeam?: TeamId,
-  balance = false,
-): PlayerConn {
+export function addPlayer(room: Room, ws: WebSocket | null, name: string, requestedTeam?: TeamId, balance = false): PlayerConn {
   if (room.isFull) throw new RoomFullError();
   if (ws) room.hadHuman = true;
-  const team = pickTeam(room, requestedTeam, balance);
+  const team = pickTeam(room, balance, requestedTeam);
   const player: PlayerConn = {
     id: room.nextId++,
     ws,
@@ -179,16 +179,13 @@ export function addPlayer(
   };
   if (ws) player.resumeToken = randomUUID();
   givePistolLoadout(player);
-  const teamCount = [...room.players.values()].filter((q) => q.team === team).length;
-  player.pos = spawnPos(room, team, teamCount);
+  player.pos = spawnPos(room, team, teamPlayers(room, team).length);
   room.players.set(player.id, player);
   sendWelcome(room, player);
   broadcastRoster(room);
 
   // mid-round joiners wait dead until next round (except warmup)
-  if (room.phase !== 'waiting' && room.phase !== 'freeze') {
-    player.alive = false;
-  }
+  if (room.phase !== 'waiting' && room.phase !== 'freeze') player.alive = false;
   return player;
 }
 
@@ -272,10 +269,8 @@ export function setTeam(room: Room, id: number, team: TeamId): void {
   if (team !== 'T' && team !== 'CT') return;
   const p = room.players.get(id);
   if (!p || p.team === team || room.phase !== 'waiting') return;
-  const c = teamCounts(room, p);
-  if (c[team].all >= TEAM_CAP) return;
-  // after the move: humans on `team` = c[team].humans + 1, on the other side = c[other].humans
-  if (!room.bots.has(id) && c[team].humans + 1 - c[other(team)].humans > 1) return;
+  if (sideCount(room, team, p).all >= TEAM_CAP) return;
+  if (!room.bots.has(id) && !humansFair(room, team, p)) return; // counts taken without the mover
   p.team = team;
   const teamCount = teamPlayers(room, team).length - 1;
   p.pos = spawnPos(room, team, Math.max(0, teamCount));
