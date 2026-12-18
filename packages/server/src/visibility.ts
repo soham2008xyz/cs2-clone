@@ -63,3 +63,34 @@ export class VisibilityMemory<S> {
     this.last.clear();
   }
 }
+
+/**
+ * What each viewer has seen at least once and keeps knowing (a planted bomb, a
+ * smoke or fire zone). Keys are free-form, e.g. `bomb` or `zone:12`.
+ */
+export class KnownSet {
+  private readonly known = new Map<number, Set<string>>();
+
+  has(viewerId: number, key: string): boolean {
+    return this.known.get(viewerId)?.has(key) ?? false;
+  }
+
+  add(viewerId: number, key: string): void {
+    let set = this.known.get(viewerId);
+    if (!set) {
+      set = new Set();
+      this.known.set(viewerId, set);
+    }
+    set.add(key);
+  }
+
+  /** Forget a player who left. */
+  forget(id: number): void {
+    this.known.delete(id);
+  }
+
+  /** Round reset: the bomb and every zone are gone. */
+  clear(): void {
+    this.known.clear();
+  }
+}

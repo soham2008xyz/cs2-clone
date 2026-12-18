@@ -411,7 +411,7 @@ export class HudScene extends Phaser.Scene {
         break;
       case 'planted': {
         const blink = Math.floor(this.time.now / 400) % 2 === 0;
-        this.showTimer(`⏱ ${secs}`, blink ? '#ff5544' : '#ffaa88');
+        this.showTimer(match.bs ? `⏱ ${secs}  ${match.bs}` : `⏱ ${secs}`, blink ? '#ff5544' : '#ffaa88');
         break;
       }
       case 'round_end':

@@ -1,9 +1,12 @@
 import {
   BTN,
+  canSeeArea,
   canSeeBody,
   encode,
   MOLOTOV_RADIUS,
   PFLAG,
+  PLAYER_RADIUS,
+  TICK_RATE,
   type GameEvent,
   type GroundItem,
   type MatchSnap,
@@ -13,6 +16,7 @@ import {
   type RosterEntry,
   type SelfState,
   type SnapshotMsg,
+  type TeamId,
   type Vec2,
   type ZoneSnap,
 } from '@cs2d/shared';
@@ -49,17 +53,27 @@ function snapPlayers(room: Room): Map<number, PlayerSnap> {
   return snaps;
 }
 
+/** The fuse to the whole second (rounded up, as the HUD shows it), so no client can time it to the tick. */
+function phaseEnd(room: Room): number {
+  const end = Math.max(0, room.phaseEndTick - room.tick);
+  return room.phase === 'planted' ? Math.ceil(end / TICK_RATE) * TICK_RATE : end;
+}
+
 function matchSnap(room: Room, p: PlayerConn, bombVisible: boolean): MatchSnap {
   const m: MatchSnap = {
     ph: room.phase,
-    end: Math.max(0, room.phaseEndTick - room.tick),
+    end: phaseEnd(room),
     rn: room.roundNumber,
     st: room.score.T,
     sct: room.score.CT,
   };
   if (buyTimeOpen(room)) m.bt = 1;
   if (room.bomb.mode === 'dropped' && bombVisible) m.bomb = [room.bomb.pos.x, room.bomb.pos.y, 0];
-  if (room.bomb.mode === 'planted') m.bomb = [room.bomb.pos.x, room.bomb.pos.y, 1];
+  if (room.bomb.mode === 'planted') {
+    const site = room.map.siteAt(room.bomb.pos.x, room.bomb.pos.y);
+    if (site) m.bs = site;
+    if (bombVisible) m.bomb = [room.bomb.pos.x, room.bomb.pos.y, 1];
+  }
   if (p.actionStartTick > 0) {
     m.prog = Math.min(1, (room.tick - p.actionStartTick) / actionDurationTicks(room, p));
   }
@@ -102,15 +116,61 @@ function vantagesFor(room: Room, p: PlayerConn): Vec2[] {
   return [target?.pos ?? p.pos];
 }
 
-function zoneSnaps(room: Room): ZoneSnap[] {
-  return [
-    ...[...room.smokes.values()].map(
-      (s): ZoneSnap => [s.id, 'smoke', Math.round(s.pos.x), Math.round(s.pos.y), Math.round(smokeRadius(room, s)), Math.max(0, s.untilTick - room.tick)],
-    ),
-    ...[...room.fires.values()].map(
-      (f): ZoneSnap => [f.id, 'fire', Math.round(f.pos.x), Math.round(f.pos.y), MOLOTOV_RADIUS, Math.max(0, f.untilTick - room.tick)],
-    ),
-  ];
+/** A smoke or fire patch, with what the per-recipient check needs. */
+interface ZoneInfo {
+  snap: ZoneSnap;
+  pos: Vec2;
+  radius: number;
+  team: TeamId | undefined;
+}
+
+function allZones(room: Room): ZoneInfo[] {
+  const zones: ZoneInfo[] = [];
+  for (const s of room.smokes.values()) {
+    const radius = smokeRadius(room, s);
+    const snap: ZoneSnap = [s.id, 'smoke', Math.round(s.pos.x), Math.round(s.pos.y), Math.round(radius), Math.max(0, s.untilTick - room.tick)];
+    zones.push({ snap, pos: s.pos, radius, team: s.ownerTeam });
+  }
+  for (const f of room.fires.values()) {
+    const snap: ZoneSnap = [f.id, 'fire', Math.round(f.pos.x), Math.round(f.pos.y), MOLOTOV_RADIUS, Math.max(0, f.untilTick - room.tick)];
+    zones.push({ snap, pos: f.pos, radius: MOLOTOV_RADIUS, team: f.ownerTeam });
+  }
+  return zones;
+}
+
+/** Zones of the recipient's team, plus any it can see some part of (once seen, kept until it ends). */
+function visibleZonesFor(room: Room, p: PlayerConn, vantages: Vec2[], zones: ZoneInfo[], smokes: Occluder[]): ZoneSnap[] {
+  const out: ZoneSnap[] = [];
+  for (const z of zones) {
+    const key = `zone:${z.snap[0]}`;
+    if (z.team === p.team || room.known.has(p.id, key)) {
+      out.push(z.snap);
+    } else if (canSeeArea(vantages, z.pos, z.radius, room.map, smokes)) {
+      room.known.add(p.id, key);
+      out.push(z.snap);
+    }
+  }
+  return out;
+}
+
+/** May `p` see where the bomb is? Carried: no position is sent anyway. */
+function bombVisibleTo(room: Room, p: PlayerConn, vantages: Vec2[], smokes: Occluder[]): boolean {
+  switch (room.bomb.mode) {
+    case 'dropped':
+      return p.team === 'T' || canSeeBody(vantages, room.bomb.pos, room.map, smokes);
+    case 'planted':
+      return plantedBombKnown(room, p, vantages, smokes);
+    default:
+      return true;
+  }
+}
+
+/** Ts always know where their bomb is; a CT once a vantage has seen it (kept for the round). */
+function plantedBombKnown(room: Room, p: PlayerConn, vantages: Vec2[], smokes: Occluder[]): boolean {
+  if (p.team === 'T' || room.known.has(p.id, 'bomb')) return true;
+  if (!canSeeArea(vantages, room.bomb.pos, PLAYER_RADIUS, room.map, smokes)) return false;
+  room.known.add(p.id, 'bomb');
+  return true;
 }
 
 /** The recipient's team and itself always; enemies only while seen (or in their grace window) and alive. */
@@ -146,14 +206,22 @@ function visibleNadesFor(room: Room, p: PlayerConn, vantages: Vec2[], allNades: 
   return nades;
 }
 
-/** Events addressed to the recipient (or to everyone), minus shots and throws by enemies it cannot see. */
-function eventsFor(room: Room, p: PlayerConn, events: QueuedEvent[], seen: Map<number, Sighting<PlayerSnap>>): GameEvent[] {
+/**
+ * Events addressed to the recipient (or to everyone), minus shots and throws by enemies it cannot see.
+ * A positional world event (`sight`) out of view becomes its `hidden` form: a coarse sound, or nothing.
+ */
+function eventsFor(room: Room, p: PlayerConn, events: QueuedEvent[], seen: Map<number, Sighting<PlayerSnap>>, vantages: Vec2[], smokes: Occluder[]): GameEvent[] {
   const ev: GameEvent[] = [];
   for (const e of events) {
     if (e.to !== undefined && e.to !== p.id) continue;
     if (e.src !== undefined) {
       const src = room.players.get(e.src);
       if (src && src.team !== p.team && !seen.get(src.id)?.live) continue; // hidden enemy's shot or throw
+    }
+    const sight = e.sight;
+    if (sight && sight.team !== p.team && !canSeeArea(vantages, sight.pos, sight.radius, room.map, smokes)) {
+      if (sight.hidden) ev.push(sight.hidden);
+      continue;
     }
     ev.push(e.ev);
   }
@@ -166,7 +234,7 @@ interface SnapshotFrame {
   smokes: Occluder[];
   allItems: [number, GroundWeapon][];
   allNades: ActiveNade[];
-  zones: ZoneSnap[];
+  zones: ZoneInfo[];
   events: QueuedEvent[];
 }
 
@@ -177,7 +245,7 @@ export function broadcastSnapshot(room: Room): void {
     smokes: room.smokeOccluders, // one occluder list for every check this snapshot
     allItems: [...room.groundItems.entries()],
     allNades: [...room.activeNades.values()],
-    zones: zoneSnaps(room),
+    zones: allZones(room),
     events: room.events,
   };
   room.events = [];
@@ -213,8 +281,9 @@ function snapshotFor(room: Room, p: PlayerConn, frame: SnapshotFrame): SnapshotM
 
   const items = visibleItemsFor(room, vantages, frame.allItems, smokes);
   const nades = visibleNadesFor(room, p, vantages, frame.allNades, smokes);
-  const bombVisible = room.bomb.mode !== 'dropped' || p.team === 'T' || canSeeBody(vantages, room.bomb.pos, room.map, smokes);
-  const ev = eventsFor(room, p, pending ? [...pending, ...events] : events, seen);
+  const zones = visibleZonesFor(room, p, vantages, frame.zones, smokes);
+  const bombVisible = bombVisibleTo(room, p, vantages, smokes);
+  const ev = eventsFor(room, p, pending ? [...pending, ...events] : events, seen, vantages, smokes);
   return {
     t: 's',
     k: room.tick,
@@ -223,7 +292,7 @@ function snapshotFor(room: Room, p: PlayerConn, frame: SnapshotFrame): SnapshotM
     m: matchSnap(room, p, bombVisible),
     ...(items.length ? { g: items } : {}),
     ...(nades.length ? { n: nades } : {}),
-    ...(frame.zones.length ? { z: frame.zones } : {}),
+    ...(zones.length ? { z: zones } : {}),
     me: selfState(room, p),
     ...(ev.length ? { ev } : {}),
   };

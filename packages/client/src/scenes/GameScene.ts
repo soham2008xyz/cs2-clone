@@ -461,8 +461,9 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'planted':
-        this.game.events.emit('hud:banner', { text: 'THE BOMB HAS BEEN PLANTED', color: '#ff8866', ttl: 3500 });
-        sfx('plant', { x: ev.x, y: ev.y }, this.listener);
+        this.game.events.emit('hud:banner', { text: ev.s ? `BOMB PLANTED AT SITE ${ev.s}` : 'THE BOMB HAS BEEN PLANTED', color: '#ff8866', ttl: 3500 });
+        // CTs who cannot see the bomb get only the site, so the plant sound has no position to come from
+        if (ev.x !== undefined && ev.y !== undefined) sfx('plant', { x: ev.x, y: ev.y }, this.listener);
         this.nextBeepAt = 0;
         break;
       case 'defused':
@@ -495,10 +496,11 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'he_pop':
-        this.onHePop(ev.x, ev.y);
+        if (ev.h) sfx('he_boom', { x: ev.x, y: ev.y }, this.listener); // heard only: coarse spot, draw nothing
+        else this.onHePop(ev.x, ev.y);
         break;
       case 'flash_pop': {
-        if (!tabHidden()) {
+        if (!ev.h && !tabHidden()) {
           const pop = this.add.circle(ev.x, ev.y, 10, 0xffffff, 0.95).setDepth(30);
           this.tweens.add({ targets: pop, radius: 40, alpha: 0, duration: 250, onComplete: () => pop.destroy() });
         }

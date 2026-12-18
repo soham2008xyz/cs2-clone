@@ -28,7 +28,7 @@ import {
 } from '@cs2d/shared';
 import type { BotController, BotDifficulty } from './bots/bot.js';
 import { LagCompensator } from './lagcomp.js';
-import { VisibilityMemory } from './visibility.js';
+import { KnownSet, VisibilityMemory } from './visibility.js';
 import { FixedStepLoop, systemClock, type TickClock } from './tickLoop.js';
 import { markAfkCandidates, noteActivity } from './room/afk.js';
 import { bombPickupCheck, updatePlantDefuse } from './room/bomb.js';
@@ -49,6 +49,7 @@ import {
   type FireZone,
   type GroundWeapon,
   type PlayerConn,
+  type EventSight,
   type QueuedEvent,
   type RoomTimings,
   type SmokeZone,
@@ -118,6 +119,8 @@ export class Room {
   readonly lagComp = new LagCompensator();
   events: QueuedEvent[] = [];
   readonly visibility = new VisibilityMemory<PlayerSnap>();
+  /** Planted bomb and zones each recipient has seen: once known, kept until the round resets. */
+  readonly known = new KnownSet();
 
   readonly backpressure: SendBackpressure;
   /** Events from snapshots skipped for a slow reader, replayed with its next snapshot. */
@@ -282,9 +285,12 @@ export class Room {
     handleBuy(this, id, item);
   }
 
-  /** Queue an event. `to` limits it to one player; `src` marks it as revealing that player's position. */
-  emit(ev: GameEvent, to?: number, src?: number): void {
-    this.events.push({ ev, to, src });
+  /**
+   * Queue an event. `to` limits it to one player; `src` marks it as revealing that player's position;
+   * `sight` limits a positional world event to recipients who can see it (others get `sight.hidden`).
+   */
+  emit(ev: GameEvent, to?: number, src?: number, sight?: EventSight): void {
+    this.events.push({ ev, to, src, sight });
   }
 
   // Thin entry points into room/rounds.ts and room/combat.ts, kept on Room for tests.

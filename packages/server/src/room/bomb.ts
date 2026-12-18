@@ -1,4 +1,4 @@
-import { applyArmor, BTN, clampMoney, dist, PICKUP_RADIUS, PLANT_REWARD, type InputMsg } from '@cs2d/shared';
+import { applyArmor, BTN, clampMoney, dist, PICKUP_RADIUS, PLANT_REWARD, PLAYER_RADIUS, type InputMsg } from '@cs2d/shared';
 import type { Room } from '../room.js';
 import { tryPickup } from './items.js';
 import { teamPlayers } from './players.js';
@@ -96,7 +96,14 @@ function plantBomb(room: Room, p: PlayerConn): void {
   room.bombWasPlanted = true;
   room.phase = 'planted';
   room.phaseEndTick = room.bomb.explodeTick;
-  room.emit({ e: 'planted', x: room.bomb.pos.x, y: room.bomb.pos.y });
+  const site = room.map.siteAt(room.bomb.pos.x, room.bomb.pos.y) ?? undefined;
+  // Ts and CTs in sight get the spot; other CTs only the site, as the game announces it
+  room.emit({ e: 'planted', s: site, x: room.bomb.pos.x, y: room.bomb.pos.y }, undefined, undefined, {
+    pos: { ...room.bomb.pos },
+    radius: PLAYER_RADIUS,
+    team: 'T',
+    hidden: { e: 'planted', s: site },
+  });
 }
 
 function defuseBomb(room: Room): void {

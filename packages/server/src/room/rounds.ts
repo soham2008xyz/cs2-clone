@@ -93,6 +93,7 @@ function clearRoundWorld(room: Room): void {
   room.botIntel = null;
   room.bomb = { mode: 'none', pos: { x: 0, y: 0 }, carrierId: 0, explodeTick: 0 };
   room.bombWasPlanted = false;
+  room.known.clear(); // the bomb and every zone are gone
 }
 
 /** Reset one player for a new round: spawn, vitals, and loadout per economy / survival. */

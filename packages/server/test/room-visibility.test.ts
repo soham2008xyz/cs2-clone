@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WebSocket } from 'ws';
-import { getMap, hasLineOfSight, parseClientMsg, VISION_RANGE, type GameEvent, type InputMsg, type SnapshotMsg, type Vec2 } from '@cs2d/shared';
+import { BTN, canSeeArea, getMap, hasLineOfSight, parseClientMsg, SMOKE_RADIUS, TICK_RATE, VISION_RANGE, type GameEvent, type InputMsg, type SnapshotMsg, type Vec2 } from '@cs2d/shared';
 import { Room, type PlayerConn } from '../src/room.js';
 import { VIS_GRACE_TICKS } from '../src/visibility.js';
 
@@ -9,7 +9,7 @@ const FAST = { freeze: 0.05, round: 30, bomb: 5, plant: 0.1, defuse: 0.2, defuse
 interface RoomInternals {
   step(): void;
   emit(ev: GameEvent, to?: number, src?: number): void;
-  smokes: Map<number, { id: number; pos: Vec2; startTick: number; untilTick: number }>;
+  smokes: Map<number, { id: number; pos: Vec2; ownerTeam?: string; startTick: number; untilTick: number }>;
   activeNades: Map<number, unknown>;
   bomb: { mode: string; pos: Vec2; carrierId: number };
   tick: number;
@@ -46,6 +46,17 @@ function walledOffPoint(from: Vec2): Vec2 {
     }
   }
   throw new Error('no walled-off point found');
+}
+
+/** A point near `from` where no part of a disc of `radius` can be seen from it. */
+function hiddenDiscPoint(from: Vec2, radius: number): Vec2 {
+  for (let r = 160; r <= 700; r += 16) {
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 16) {
+      const p = { x: from.x + Math.cos(a) * r, y: from.y + Math.sin(a) * r };
+      if (solidFree(p) && !canSeeArea([from], p, radius, map)) return p;
+    }
+  }
+  throw new Error('no hidden disc point found');
 }
 
 /** An open-sight point 200px from `from`. */
@@ -218,10 +229,6 @@ describe('per-recipient snapshots (fog of war)', () => {
     s.ct1.pos = openPoint(bombPos);
     step(s.room, 4);
     expect(last(s.rec.ct1).m?.bomb).toBeDefined();
-    g.bomb.mode = 'planted'; // a planted bomb is public
-    s.ct1.pos = walledOffPoint(bombPos);
-    step(s.room, 4);
-    expect(last(s.rec.ct1).m?.bomb?.[2]).toBe(1);
   });
 
   it('hides enemy grenades and ground items out of sight, shows team grenades', () => {
@@ -233,5 +240,104 @@ describe('per-recipient snapshots (fog of war)', () => {
     step(s.room, 4);
     expect(last(s.rec.t1).n ?? []).toHaveLength(0);
     expect(last(s.rec.ct1).n ?? []).toHaveLength(1);
+  });
+});
+
+/** An open tile centre on bomb site A that has a walled-off point near it. */
+function sitePoint(): Vec2 {
+  for (let ty = 0; ty < map.height; ty++) {
+    for (let tx = 0; tx < map.width; tx++) {
+      const p = { x: (tx + 0.5) * 32, y: (ty + 0.5) * 32 };
+      if (map.siteAt(p.x, p.y) !== 'A' || !solidFree(p)) continue;
+      try {
+        walledOffPoint(p);
+        return p;
+      } catch {
+        // try the next tile
+      }
+    }
+  }
+  throw new Error('no site point found');
+}
+
+/** T1 plants at `at` through the real input path. */
+function plant(s: Setup, at: Vec2): void {
+  const g = guts(s.room);
+  s.t2.hasBomb = false;
+  s.t1.hasBomb = true;
+  s.t1.pos = { ...at };
+  g.bomb = { mode: 'carried', pos: s.t1.pos, carrierId: s.t1.id };
+  for (let i = 1; i <= 30 && s.room.phase !== 'planted'; i++) {
+    s.room.handleInput(s.t1.id, { t: 'i', s: 10_000 + i, b: BTN.USE, a: 0 });
+    step(s.room);
+  }
+  expect(s.room.phase).toBe('planted');
+}
+
+describe('utility and bomb under fog of war', () => {
+  it('a smoke behind a wall is absent from the enemy, present for its team, and kept once seen', () => {
+    const s = setup();
+    const hidden = hiddenDiscPoint(base, SMOKE_RADIUS);
+    place(s, { t1: base, t2: base, ct1: hidden });
+    const g = guts(s.room);
+    g.smokes.set(1, { id: 1, pos: { ...hidden }, ownerTeam: 'CT', startTick: g.tick - 10_000, untilTick: g.tick + 10_000 });
+    step(s.room, 4);
+    expect(last(s.rec.t1).z ?? []).toHaveLength(0);
+    expect((last(s.rec.ct1).z ?? []).map((z) => z[0])).toEqual([1]);
+    s.t1.pos = { ...hidden }; // walk into it: seen
+    step(s.room, 4);
+    expect((last(s.rec.t1).z ?? []).map((z) => z[0])).toEqual([1]);
+    s.t1.pos = { ...base }; // back out of sight: still known
+    step(s.room, 4);
+    expect((last(s.rec.t1).z ?? []).map((z) => z[0])).toEqual([1]);
+    expect(last(s.rec.t2).z ?? []).toHaveLength(0); // T2 never saw it
+  });
+
+  it('a hidden enemy pop reaches the enemy as a coarse sound; the thrower team and onlookers get the spot', () => {
+    const s = setup();
+    const hidden = walledOffPoint(base);
+    place(s, { t1: base, t2: base, ct1: hidden });
+    const from = s.rec.t1.msgs.length;
+    const fromCt = s.rec.ct1.msgs.length;
+    const g = guts(s.room);
+    const pos = { x: hidden.x + 3, y: hidden.y + 3 };
+    // a CT HE with a zero fuse: it detonates on the next step
+    g.activeNades.set(9, { id: 9, kind: 'he', pos, vel: { x: 0, y: 0 }, fuseTick: g.tick, bornTick: g.tick - 100, ownerId: s.ct1.id, ownerTeam: 'CT' });
+    step(s.room, 4);
+    const tPop = events(s.rec.t1, from).find((e) => e.e === 'he_pop');
+    const ctPop = events(s.rec.ct1, fromCt).find((e) => e.e === 'he_pop');
+    expect(ctPop).toMatchObject({ e: 'he_pop', x: pos.x, y: pos.y });
+    expect(ctPop).not.toHaveProperty('h');
+    expect(tPop).toMatchObject({ e: 'he_pop', h: 1 });
+    expect(tPop).not.toMatchObject({ x: pos.x, y: pos.y });
+    expect(Math.abs((tPop as { x: number }).x - pos.x)).toBeLessThanOrEqual(128);
+  });
+
+  it("hides a planted bomb's spot from a CT until a vantage sees it, then keeps it", () => {
+    const s = setup();
+    const site = sitePoint();
+    const ctHidden = walledOffPoint(site);
+    place(s, { t2: site, ct1: ctHidden });
+    const fromCt = s.rec.ct1.msgs.length;
+    plant(s, site);
+    step(s.room, 4);
+
+    const ctPlanted = events(s.rec.ct1, fromCt).find((e) => e.e === 'planted');
+    expect(ctPlanted).toEqual({ e: 'planted', s: 'A' });
+    const ct = last(s.rec.ct1).m!;
+    expect(ct.bomb).toBeUndefined();
+    expect(ct.bs).toBe('A');
+    expect(ct.end % TICK_RATE).toBe(0); // whole seconds only
+
+    const t = last(s.rec.t2).m!;
+    expect(t.bomb?.[2]).toBe(1);
+    expect(t.bs).toBe('A');
+
+    s.ct1.pos = { ...site }; // walks onto it
+    step(s.room, 4);
+    expect(last(s.rec.ct1).m?.bomb?.[2]).toBe(1);
+    s.ct1.pos = { ...ctHidden }; // and away again: still known
+    step(s.room, 4);
+    expect(last(s.rec.ct1).m?.bomb?.[2]).toBe(1);
   });
 });

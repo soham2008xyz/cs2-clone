@@ -75,6 +75,27 @@ export function canSeeBody(vantages: readonly Vec2[], target: Vec2, map: Compile
   return false;
 }
 
+const AREA_SAMPLES = 8;
+
+/**
+ * Can any vantage see some part of a disc (a smoke, a fire, a blast)? Tests the
+ * center and points around the rim. Smokes that cover the center are ignored,
+ * so a smoke never hides itself; other smokes and walls still block.
+ */
+export function canSeeArea(vantages: readonly Vec2[], center: Vec2, radius: number, map: CompiledMap, smokes: readonly Occluder[] = []): boolean {
+  const others = smokes.filter((s) => dist(s.pos, center) > s.radius);
+  const rim: Vec2[] = [center];
+  for (let i = 0; i < AREA_SAMPLES; i++) {
+    const a = (i / AREA_SAMPLES) * Math.PI * 2;
+    rim.push({ x: center.x + Math.cos(a) * radius, y: center.y + Math.sin(a) * radius });
+  }
+  for (const v of vantages) {
+    if (dist(v, center) <= radius) return true; // standing in it
+    if (rim.some((p) => !map.isSolidAt(p.x, p.y) && hasLineOfSight(v, p, map, others, SEE_RANGE))) return true;
+  }
+  return false;
+}
+
 /** Line-of-sight between two points, blocked by walls and smoke. */
 export function hasLineOfSight(
   from: Vec2,

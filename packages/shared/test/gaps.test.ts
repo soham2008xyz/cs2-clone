@@ -7,7 +7,7 @@ import type { MapDef } from '../src/map/types.js';
 import { angleDiff } from '../src/math.js';
 import { isOvertimeStart } from '../src/sim/match.js';
 import { stepMovement } from '../src/sim/movement.js';
-import { canSeeBody, hasLineOfSight, SEE_RANGE } from '../src/sim/vision.js';
+import { canSeeArea, canSeeBody, hasLineOfSight, SEE_RANGE } from '../src/sim/vision.js';
 
 const px = (tile: number): number => (tile + 0.5) * TILE_SIZE;
 
@@ -61,6 +61,33 @@ describe('canSeeBody', () => {
     const open = hall();
     const smoke = [{ pos: { x: px(3), y: px(2) }, radius: 40 }];
     expect(canSeeBody([{ x: px(1), y: px(2) }], { x: px(5) - 80, y: px(2) }, open, smoke)).toBe(false);
+  });
+});
+
+describe('canSeeArea', () => {
+  const map = hall();
+
+  it('cannot see a disc wholly behind a wall', () => {
+    expect(canSeeArea([{ x: px(2), y: px(2) }], { x: px(8), y: px(2) }, 40, map)).toBe(false);
+  });
+
+  it('sees a disc whose centre is hidden but whose rim shows past a corner', () => {
+    const vantage = { x: px(2), y: px(4) }; // in the gap row under the pillar
+    const center = { x: px(8), y: px(2) };
+    expect(hasLineOfSight(vantage, center, map)).toBe(false);
+    expect(canSeeArea([vantage], center, 40, map)).toBe(true);
+  });
+
+  it('a smoke never hides itself, but another smoke in front does', () => {
+    const own = { pos: { x: px(3), y: px(2) }, radius: 40 };
+    expect(canSeeArea([{ x: px(1), y: px(2) }], own.pos, own.radius, map, [own])).toBe(true);
+    const far = { x: px(10), y: px(2) };
+    const wall = { pos: { x: px(8), y: px(2) }, radius: 60 };
+    expect(canSeeArea([{ x: px(6), y: px(2) }], far, 16, map, [wall])).toBe(false);
+  });
+
+  it('sees a disc the vantage stands in', () => {
+    expect(canSeeArea([{ x: px(8), y: px(2) }], { x: px(8) + 10, y: px(2) }, 40, map)).toBe(true);
   });
 });
 
