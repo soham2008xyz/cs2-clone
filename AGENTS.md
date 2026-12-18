@@ -13,7 +13,8 @@
 - `npm install`
 - Dev: `npm run dev:server` serves ws and http on :8090.
 - Dev: `npm run dev:client` serves the client on :5173. Open that one in the browser.
-- Build: `npm run build` typechecks all packages, then builds `@cs2d/client` with Vite into `packages/client/dist/`.
+- Build: `npm run build` typechecks all packages first.
+- After the typecheck, Vite builds the client. The output lands in `packages/client/dist/`.
 - The server has no build step. It runs its source through `tsx`, a runtime dependency.
 - Prod (single-server): `npm start` serves the built client from `packages/client/dist/` and the game/ws API on :8090. No Vite needed.
 - Tests: `npm test` runs Vitest for shared, server and client.
@@ -32,7 +33,8 @@
 - All game rules live in `shared/` (movement/collision/weapons+data/grenades/bomb/round/economy/vision/sim). Keep new rules/protocol there, not split across client/server.
 - Network protocol types live under `packages/shared/src/net/` (snapshot + messages). Server broadcasts snapshots at 30Hz; sim ticks at 60Hz.
 - Pathfinding and the bot state machines (FSMs) are in `packages/server/src/bots/`. Bots use the same input path as humans.
-- Map authoring: add `MapDef` in `packages/shared/src/map/` (see `dust2.ts`, builder/compile), register in `registry.ts`. Client tilemap + server collision derive from the same grid.
+- Map authoring: add a `MapDef` in `packages/shared/src/map/`, then register it in `registry.ts`. Copy the pattern in `packages/shared/src/map/dust2.ts`.
+- The client tilemap and server collision come from the same compiled grid.
 - Client prediction/interpolation in `packages/client/src/net/` (prediction.ts, interpolation.ts). Fog/vision handled on client render.
 
 ## Build, CI, deploy quirks

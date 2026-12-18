@@ -45,7 +45,11 @@ Other scripts:
 
 ## Architecture
 
-The core idea: **`packages/shared` is a deterministic, dependency-free simulation that the server and the client both run.** Server and client import it as TypeScript source (`"exports": "./src/index.ts"`, no build step). Everything public goes through `shared/src/index.ts`. A rule that touches movement, combat, economy, vision or the protocol belongs in `shared/`. Split it between server and client and prediction drifts from the authoritative result.
+The core idea: **`packages/shared` is a deterministic, dependency-free simulation that the server and the client both run.**
+
+- Server and client import it as TypeScript source, with no build step (`"exports": "./src/index.ts"`).
+- Everything public goes through `shared/src/index.ts`.
+- A rule that touches movement, combat, economy, vision or the protocol belongs in `shared/`. If you split it between server and client, prediction drifts from the authoritative result.
 
 ### Data flow
 
@@ -110,7 +114,7 @@ Weapon and grenade stats live in `weapons.data.ts` and `grenades.data.ts`. Add o
 
 ## Testing notes
 
-- Server tests drive `Room` directly (see `server/test/room*.test.ts`). Look at the helpers there before writing new ones.
+- Server tests drive `Room` directly. The `packages/server/test/room*.test.ts` files hold helpers; reuse them before writing new ones.
 - Client tests run under jsdom, which has no real canvas, so Phaser is replaced by hand-written fakes (`client/test/phaserFakes.ts`).
 - If a new scene test needs more of Phaser, extend those fakes.
 - `.claude/plans/*.md` hold past audit and fix plans. They are history, not current instructions.
