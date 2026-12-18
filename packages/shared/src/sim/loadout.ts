@@ -27,6 +27,22 @@ export function switchLoadoutSlot(l: Loadout, slot: number | undefined): Loadout
   return { ...l, slot };
 }
 
+/** Best slot after losing the held gun: primary, else secondary, else knife. */
+export function fallbackLoadoutSlot(l: Loadout): 1 | 2 | 3 {
+  if (l.primary) return 1;
+  if (l.secondary) return 2;
+  return 3;
+}
+
+/** The loadout after G: the held gun is gone and the next best slot comes out. Knife and grenades can't be dropped. */
+export function dropLoadoutWeapon(l: Loadout): Loadout {
+  let rest: Loadout;
+  if (l.slot === 1 && l.primary) rest = { ...l, primary: undefined };
+  else if (l.slot === 2 && l.secondary) rest = { ...l, secondary: undefined };
+  else return l;
+  return { ...rest, slot: fallbackLoadoutSlot(rest) };
+}
+
 /** Id of the weapon that sets speed: the gun in slot 1 or 2, else the knife (grenades move at knife speed). */
 export function loadoutWeaponId(l: Loadout): string {
   if (l.slot === 1 && l.primary) return l.primary;

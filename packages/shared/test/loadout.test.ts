@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canHoldSlot, getWeapon, loadoutFromSelf, loadoutMobility, switchLoadoutSlot, type Loadout } from '../src/index.js';
+import { canHoldSlot, dropLoadoutWeapon, getWeapon, loadoutFromSelf, loadoutMobility, switchLoadoutSlot, type Loadout } from '../src/index.js';
 
 const rifleAndPistol: Loadout = { slot: 1, primary: 'ak47', secondary: 'glock', nades: 0 };
 
@@ -38,5 +38,18 @@ describe('loadoutFromSelf', () => {
   it('reads the slot, guns and grenade count from SelfState', () => {
     const l = loadoutFromSelf({ ammo: 30, reserve: 90, armor: 0, money: 0, slot: 1, weapon: 'ak47', reload: 0, pw: 'ak47', sw: 'glock', nades: ['flash'] });
     expect(l).toEqual({ slot: 1, primary: 'ak47', secondary: 'glock', nades: 1 });
+  });
+});
+
+describe('dropLoadoutWeapon', () => {
+  it('drops the held gun and falls back to primary, then secondary, then knife', () => {
+    expect(dropLoadoutWeapon(rifleAndPistol)).toEqual({ slot: 2, secondary: 'glock', nades: 0 });
+    expect(dropLoadoutWeapon({ ...rifleAndPistol, slot: 2 })).toEqual({ slot: 1, primary: 'ak47', nades: 0 });
+    expect(dropLoadoutWeapon({ slot: 2, secondary: 'glock', nades: 0 })).toEqual({ slot: 3, nades: 0 });
+  });
+
+  it('leaves the knife and grenades in hand', () => {
+    expect(dropLoadoutWeapon({ ...rifleAndPistol, slot: 3 })).toEqual({ ...rifleAndPistol, slot: 3 });
+    expect(dropLoadoutWeapon({ ...rifleAndPistol, slot: 4, nades: 1 })).toEqual({ ...rifleAndPistol, slot: 4, nades: 1 });
   });
 });

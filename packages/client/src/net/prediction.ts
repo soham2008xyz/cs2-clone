@@ -1,5 +1,7 @@
 import {
+  BTN,
   buttonsToMove,
+  dropLoadoutWeapon,
   loadoutMobility,
   stepMovement,
   switchLoadoutSlot,
@@ -23,8 +25,9 @@ const BARE: Loadout = { slot: 3, nades: 0 };
  * shared stepMovement() the server runs, then reconciles against
  * authoritative snapshots by replaying unacknowledged inputs.
  *
- * It also predicts the active slot: an input's `w` sets the mobility of that
- * input and later ones, as the server applies `w` before it moves (#149).
+ * It also predicts the loadout: an input's `w` (slot switch) and a fresh G
+ * press (drop) set the mobility of that input and later ones, as the server
+ * applies both before it moves (#149).
  */
 export class Predictor {
   pos: Vec2 = { x: 0, y: 0 };
@@ -33,6 +36,10 @@ export class Predictor {
   loadout: Loadout = BARE;
   /** Server's loadout as of the last acked input. */
   private serverLoadout: Loadout = BARE;
+  /** Buttons of the previous input, for G's press edge. */
+  private prevButtons = 0;
+  /** Buttons of the last input the server acked. */
+  private serverPrevButtons = 0;
   private pending: PendingInput[] = [];
 
   constructor(private readonly map: CompiledMap) {}
@@ -58,6 +65,9 @@ export class Predictor {
   reconcile(serverPos: Vec2, ackSeq: number, alive: boolean, loadout?: Loadout): void {
     if (loadout) this.serverLoadout = loadout;
     this.loadout = this.serverLoadout;
+    const acked = this.pending.filter((p) => p.input.s <= ackSeq).at(-1);
+    if (acked) this.serverPrevButtons = acked.input.b;
+    this.prevButtons = this.serverPrevButtons;
     this.pending = this.pending.filter((p) => p.input.s > ackSeq);
     this.pos = { x: serverPos.x, y: serverPos.y };
     if (!alive) {
@@ -67,9 +77,11 @@ export class Predictor {
     for (const { input, canMove } of this.pending) this.step(input, canMove);
   }
 
-  /** One input, in the server's order: switch slot first, then move with that weapon's mobility. */
+  /** One input, in the server's order: switch slot, drop on a fresh G, then move with the held weapon's mobility. */
   private step(input: InputMsg, canMove: boolean): void {
     this.loadout = switchLoadoutSlot(this.loadout, input.w);
+    if ((input.b & BTN.DROP) !== 0 && (this.prevButtons & BTN.DROP) === 0) this.loadout = dropLoadoutWeapon(this.loadout);
+    this.prevButtons = input.b;
     if (canMove) {
       this.pos = stepMovement(this.pos, buttonsToMove(input.b), loadoutMobility(this.loadout), this.map, TICK_DT);
     }

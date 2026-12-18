@@ -5,6 +5,7 @@ import {
   DEFUSE_TIME_KIT,
   FREEZE_TIME,
   getWeapon,
+  fallbackLoadoutSlot,
   HELMET_PEN_MULT,
   loadoutWeaponId,
   PLANT_TIME,
@@ -160,11 +161,7 @@ export const slotOf = (p: PlayerConn): WeaponSlot | null => {
 };
 
 /** Best slot to hold after losing the current gun: primary, else secondary, else knife. */
-export const fallbackSlot = (p: PlayerConn): PlayerConn['activeSlot'] => {
-  if (p.primary) return 1;
-  if (p.secondary) return 2;
-  return 3;
-};
+export const fallbackSlot = (p: PlayerConn): PlayerConn['activeSlot'] => fallbackLoadoutSlot(loadoutOf(p));
 
 /** The shared view of what the player carries, so slot and speed rules match the client's prediction. */
 export const loadoutOf = (p: PlayerConn): Loadout => ({

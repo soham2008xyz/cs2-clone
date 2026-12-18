@@ -101,3 +101,45 @@ describe('Predictor: weapon switch sets the mobility of that input (#149)', () =
     expect(predictor.loadout.slot).toBe(1);
   });
 });
+
+describe('Predictor: dropping the held gun sets the mobility of that input', () => {
+  const step = (from: Vec2, weapon: string, b: number = BTN.RIGHT): Vec2 =>
+    stepMovement(from, buttonsToMove(b), getWeapon(weapon).mobility, arena(), TICK_DT);
+  const rifle = { slot: 1, primary: 'ak47', secondary: 'glock', nades: 0 };
+  const HELD = BTN.RIGHT | BTN.DROP;
+
+  it('drops on the press, not on every tick the key is held', () => {
+    const predictor = new Predictor(arena());
+    const start: Vec2 = { x: 100, y: 100 };
+    predictor.reconcile(start, 0, true, rifle);
+    predictor.applyLocal(predictor.buildInput(HELD, 0, 0), true); // AK dropped, pistol out
+    predictor.applyLocal(predictor.buildInput(HELD, 0, 0), true); // still held: keeps the pistol
+
+    expect(predictor.pos).toEqual(step(step(start, 'glock', HELD), 'glock', HELD));
+    expect(predictor.loadout).toEqual({ slot: 2, secondary: 'glock', nades: 0 });
+  });
+
+  it('replays from the server loadout without dropping again on a held key', () => {
+    const predictor = new Predictor(arena());
+    predictor.reconcile({ x: 100, y: 100 }, 0, true, rifle);
+    predictor.applyLocal(predictor.buildInput(HELD, 0, 0), true); // s=1 drops the AK
+    predictor.applyLocal(predictor.buildInput(HELD, 0, 0), true); // s=2 held
+
+    // server processed s=1: AK gone, pistol out; s=2 must not drop the pistol
+    const serverPos: Vec2 = { x: 200, y: 200 };
+    predictor.reconcile(serverPos, 1, true, { slot: 2, secondary: 'glock', nades: 0 });
+    expect(predictor.pos).toEqual(step(serverPos, 'glock', HELD));
+    expect(predictor.loadout.slot).toBe(2);
+  });
+
+  it('replays a drop the server has not processed yet', () => {
+    const predictor = new Predictor(arena());
+    predictor.reconcile({ x: 100, y: 100 }, 0, true, rifle);
+    predictor.applyLocal(predictor.buildInput(BTN.RIGHT, 0, 0), true); // s=1
+    predictor.applyLocal(predictor.buildInput(HELD, 0, 0), true); // s=2 drops
+
+    const serverPos: Vec2 = { x: 200, y: 200 };
+    predictor.reconcile(serverPos, 1, true, rifle);
+    expect(predictor.pos).toEqual(step(serverPos, 'glock', HELD));
+  });
+});

@@ -17,7 +17,43 @@ function fakeWs(): { msgs: Array<Record<string, unknown>>; ws: WebSocket } {
 const lastSnapshot = (msgs: Array<Record<string, unknown>>): SnapshotMsg =>
   msgs.filter((m): m is Record<string, unknown> & SnapshotMsg => m.t === 's').at(-1)!;
 
+/** A live room with a T holding an AK (and the default pistol), plus a predictor synced to the server. */
+function armedRoom() {
+  const room = new Room('testarena', FAST);
+  const rec = fakeWs();
+  const me = room.addPlayer(rec.ws, 'T1', 'T');
+  room.addPlayer(null, 'CT1', 'CT');
+  for (let i = 0; i < 800 && room.phase !== 'live'; i++) step(room);
+  const p = room.players.get(me.id)!;
+  const ak = getWeapon('ak47');
+  p.primary = { id: ak.id, ammo: ak.magazine, reserve: ak.reserve };
+  p.activeSlot = 1;
+  step(room);
+  step(room);
+  const predictor = new Predictor(room.map);
+  predictor.reconcile({ ...p.pos }, p.lastSeq, true, loadoutFromSelf(lastSnapshot(rec.msgs).me!));
+  return { room, p, predictor };
+}
+
 describe('client prediction matches the server across a weapon switch (#149)', () => {
+  it('predicts the same position across a G drop, pressed and then held', () => {
+    const { room, p, predictor } = armedRoom();
+    expect(room.phase).toBe('live');
+    expect(predictor.loadout.primary).toBe('ak47');
+    // 1 = AK, 2 = G pressed (AK dropped, pistol out), the rest keep G held: no second drop
+    for (let i = 0; i < 12; i++) {
+      const input = predictor.buildInput(BTN.RIGHT | BTN.DOWN | (i >= 1 ? BTN.DROP : 0), 0, room.tick);
+      predictor.applyLocal(input, true);
+      room.handleInput(p.id, input);
+      step(room);
+    }
+    expect(p.primary).toBeNull();
+    expect(p.activeSlot).toBe(2);
+    expect(predictor.loadout).toMatchObject({ slot: 2, secondary: p.secondary!.id });
+    expect(predictor.pos.x).toBeCloseTo(p.pos.x, 9);
+    expect(predictor.pos.y).toBeCloseTo(p.pos.y, 9);
+  });
+
   it('predicts the same position as a Room run of the same inputs', () => {
     const room = new Room('testarena', FAST);
     const rec = fakeWs();
