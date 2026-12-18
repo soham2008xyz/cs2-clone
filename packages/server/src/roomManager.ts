@@ -100,8 +100,9 @@ export class RoomManager {
     const room = new Room(map, timings, undefined, this.sendLimits, this.afkRounds);
     if (backfillBots) {
       // a dropped human's slot is held for the reconnect window; a bot takes it only once that runs out
-      room.onSlotExpired = (team) => {
-        if (room.phase !== 'waiting' && !room.isFull) room.addBot(team, botDifficulty);
+      // the bot goes to the smaller side, which is not always the leaver's
+      room.onSlotExpired = () => {
+        if (room.phase !== 'waiting' && !room.isFull) room.addBot(undefined, botDifficulty);
       };
     }
     room.start();
