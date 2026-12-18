@@ -29,7 +29,7 @@
     "@typescript-eslint/parser": "^8.76.0",
     "eslint": "^9.39.5",
     "eslint-plugin-security": "^4.2.1",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "ws": "^8.23.2"
   }
 }
