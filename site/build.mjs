@@ -178,7 +178,7 @@ export function parseControls(readme) {
       .replace(/^\|/, '')
       .replace(/(?<!\\)\|$/, '')
       .split(/(?<!\\)\|/)
-      .map((c) => c.trim().replaceAll('\\|', '|'));
+      .map((c) => c.trim().replaceAll(String.raw`\|`, '|'));
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue; // separator row
     rows.push(cells);
   }
