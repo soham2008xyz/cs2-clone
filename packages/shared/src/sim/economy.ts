@@ -54,13 +54,14 @@ export function roundPayout(
   bombWasPlanted: boolean,
 ): { winner: TeamId; winnerMoney: number; loserMoney: number; streaks: LossStreaks } {
   const winner = winnerOf(reason);
-  const loser: TeamId = winner === 'T' ? 'CT' : 'T';
-  const newStreaks: LossStreaks = { ...streaks };
-  newStreaks[loser] = Math.min(LOSS_BONUS.length, streaks[loser] + 1);
-  newStreaks[winner] = Math.max(0, streaks[winner] - 1);
+  const lost = (n: number): number => Math.min(LOSS_BONUS.length, n + 1);
+  const won = (n: number): number => Math.max(0, n - 1);
+  const newStreaks: LossStreaks = winner === 'T'
+    ? { T: won(streaks.T), CT: lost(streaks.CT) }
+    : { T: lost(streaks.T), CT: won(streaks.CT) };
 
-  let loserMoney = lossBonus(newStreaks[loser]);
-  if (loser === 'T' && bombWasPlanted) loserMoney += PLANT_LOSS_BONUS;
+  let loserMoney = lossBonus(winner === 'T' ? newStreaks.CT : newStreaks.T);
+  if (winner === 'CT' && bombWasPlanted) loserMoney += PLANT_LOSS_BONUS;
 
   return { winner, winnerMoney: winReward(reason), loserMoney, streaks: newStreaks };
 }
