@@ -1,4 +1,13 @@
-import { INTERP_DELAY_MS, lerp, lerpAngle, type SnapshotMsg } from '@cs2d/shared';
+import { INTERP_DELAY_MS, lerp, lerpAngle, PFLAG, type SnapshotMsg } from '@cs2d/shared';
+
+/** A move longer than this between two snapshots is a teleport (respawn), not walking. */
+export const TELEPORT_DIST = 200;
+
+/** True when a player jumped rather than moved from `a` to `b`, so lerping would draw a slide. */
+function teleported(a: RemoteState, b: RemoteState): boolean {
+  const revived = (a.flags & PFLAG.ALIVE) === 0 && (b.flags & PFLAG.ALIVE) !== 0;
+  return revived || Math.hypot(b.x - a.x, b.y - a.y) > TELEPORT_DIST;
+}
 
 export interface RemoteState {
   x: number;
@@ -51,7 +60,7 @@ export class SnapshotBuffer {
 
     for (const [id, b] of newer.players) {
       const a = older.players.get(id);
-      if (!a) {
+      if (!a || teleported(a, b)) {
         out.set(id, b);
         continue;
       }

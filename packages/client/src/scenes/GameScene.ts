@@ -705,17 +705,19 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Camera: follow self while alive, otherwise spectate a living teammate. Returns the vision origin. */
+  /**
+   * Camera: follow self while alive, otherwise spectate a living teammate. With no teammate
+   * left it falls back to the own entity, so camera, fog and HUD all agree. Returns the vision origin.
+   */
   private updateCamera(me: Entity | null, sampled: SampledStates): Vec2 {
-    if (this.alive || this.match?.ph === 'waiting') {
-      if (me && this.spectateTarget !== this.myId) {
-        this.cameras.main.startFollow(me.sprite, true, 0.15, 0.15);
-        this.spectateTarget = this.myId;
-        this.game.events.emit('hud:spectate', null);
-      }
-      return this.predictor.pos;
+    const spectating = this.alive || this.match?.ph === 'waiting' ? null : this.spectateTeammate(sampled);
+    if (spectating) return spectating;
+    if (me && this.spectateTarget !== this.myId) {
+      this.cameras.main.startFollow(me.sprite, true, 0.15, 0.15);
+      this.spectateTarget = this.myId;
+      this.game.events.emit('hud:spectate', null);
     }
-    return this.spectateTeammate(sampled) ?? this.predictor.pos;
+    return this.predictor.pos;
   }
 
   private spectateTeammate(sampled: SampledStates): Vec2 | null {
