@@ -3,9 +3,12 @@ import {
   BOMB_TIME,
   DEFUSE_TIME,
   DEFUSE_TIME_KIT,
+  DRAW_DELAY_TICKS,
   FREEZE_TIME,
   getWeapon,
+  fallbackLoadoutSlot,
   HELMET_PEN_MULT,
+  loadoutWeaponId,
   PLANT_TIME,
   ROUND_END_TIME,
   ROUND_TIME,
@@ -13,6 +16,7 @@ import {
   type GameEvent,
   type GrenadeKind,
   type InputMsg,
+  type Loadout,
   type TeamId,
   type Vec2,
   type WeaponDef,
@@ -158,16 +162,27 @@ export const slotOf = (p: PlayerConn): WeaponSlot | null => {
 };
 
 /** Best slot to hold after losing the current gun: primary, else secondary, else knife. */
-export const fallbackSlot = (p: PlayerConn): PlayerConn['activeSlot'] => {
-  if (p.primary) return 1;
-  if (p.secondary) return 2;
-  return 3;
-};
+export const fallbackSlot = (p: PlayerConn): PlayerConn['activeSlot'] => fallbackLoadoutSlot(loadoutOf(p));
 
-export const activeWeapon = (p: PlayerConn): WeaponDef => {
-  const slot = slotOf(p);
-  return getWeapon(slot ? slot.id : 'knife');
-};
+/** The shared view of what the player carries, so slot and speed rules match the client's prediction. */
+export const loadoutOf = (p: PlayerConn): Loadout => ({
+  slot: p.activeSlot,
+  primary: p.primary?.id,
+  secondary: p.secondary?.id,
+  nades: p.nades.length,
+});
+
+/** Draw delay after any slot change before the new weapon can fire. */
+export const DRAW_TICKS = DRAW_DELAY_TICKS;
+
+/** Every slot change goes through here: it cancels a reload in progress and starts the draw delay. */
+export function equipSlot(p: PlayerConn, slot: PlayerConn['activeSlot'], tick: number): void {
+  p.activeSlot = slot;
+  p.reloadEndTick = 0;
+  p.nextShotTick = Math.max(p.nextShotTick, tick + DRAW_TICKS);
+}
+
+export const activeWeapon = (p: PlayerConn): WeaponDef => getWeapon(loadoutWeaponId(loadoutOf(p)));
 
 /** Helmets make armor absorb more of every hit. */
 export const penVs = (victim: PlayerConn, pen: number): number => (victim.hasHelmet ? pen * HELMET_PEN_MULT : pen);

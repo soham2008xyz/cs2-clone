@@ -133,6 +133,72 @@ describe('bot sightings', () => {
   });
 });
 
+describe('bot out of ammo', () => {
+  function emptyPistol() {
+    const ctx = live('testarena');
+    ctx.bot.secondary = { id: 'usp', ammo: 0, reserve: 0 };
+    ctx.bot.primary = null;
+    ctx.bot.activeSlot = 2;
+    ctx.bot.pos = { x: 300, y: 200 };
+    ctx.human.pos = { x: 400, y: 200 };
+    return ctx;
+  }
+
+  it('draws its other gun when the active one is dry', () => {
+    const { room, bot } = emptyPistol();
+    bot.primary = { id: 'ak47', ammo: 30, reserve: 90 };
+    step(room, 5);
+    expect(bot.activeSlot).toBe(1);
+  });
+
+  it('draws the knife and closes in when no gun has ammo', () => {
+    const { room, bot, human } = emptyPistol();
+    const before = dist(bot.pos, human.pos);
+    step(room, 5);
+    expect(bot.activeSlot).toBe(3);
+    step(room, 30);
+    expect(dist(bot.pos, human.pos)).toBeLessThan(before);
+  });
+
+  it('knifes the enemy instead of standing still', () => {
+    const { room, human } = emptyPistol();
+    stepUntil(room, () => human.hp < 100, 600);
+    expect(human.hp).toBeLessThan(100);
+  });
+
+  it('keeps stabbing an enemy that survives the first knife hit', () => {
+    const { room, bot, human } = emptyPistol();
+    bot.activeSlot = 3;
+    human.pos = { x: 330, y: 200 }; // inside knife reach
+    human.armor = 100;
+    stepUntil(room, () => bot.kills > 0, 240); // one 55-damage stab can't kill from 100 hp
+    expect(bot.kills).toBe(1);
+  });
+
+  it('backs off and reloads when only the magazine is empty', () => {
+    const { room, bot, human } = emptyPistol();
+    bot.secondary = { id: 'usp', ammo: 0, reserve: 12 };
+    const before = dist(bot.pos, human.pos);
+    step(room, 20);
+    expect(bot.activeSlot).toBe(2);
+    expect(bot.reloadEndTick).toBeGreaterThan(0);
+    expect(dist(bot.pos, human.pos)).toBeGreaterThan(before);
+  });
+});
+
+describe('bot buying', () => {
+  it('replaces a kept rifle that has no ammo left', () => {
+    const { room, bot } = live('testarena');
+    bot.primary = { id: 'ak47', ammo: 0, reserve: 0 };
+    bot.money = 5000;
+    bot.alive = true;
+    stepUntil(room, () => room.phase === 'round_end' || room.phase === 'match_end', 3000);
+    stepUntil(room, () => room.phase === 'freeze' || room.phase === 'live', 600);
+    step(room, 2);
+    expect(bot.primary?.ammo).toBeGreaterThan(0);
+  });
+});
+
 describe('bot utility', () => {
   const spotMap = () => corridor('bot-gaps-util', ['A'], [{ kind: 'smoke', site: 'A', tx: 10, ty: 4 }]);
 
@@ -162,6 +228,26 @@ describe('bot utility', () => {
     bot.pos = tile(10.5 + 8);
     bot.nades = ['he'];
     step(room, 10);
+    expect(bot.nades).toEqual(['he']);
+  });
+
+  it('cycles past grenades it does not throw to reach a smoke', () => {
+    const { room, bot, human } = live(spotMap());
+    human.pos = tile(58);
+    bot.pos = tile(10.5 + 8);
+    bot.nades = ['molotov', 'he', 'smoke'];
+    step(room, 20);
+    expect(bot.nades).not.toContain('smoke');
+    expect(bot.nades).toHaveLength(2);
+  });
+
+  it('throws a smoke it already holds out without cycling past it', () => {
+    const { room, bot, human } = live(spotMap());
+    human.pos = tile(58);
+    bot.pos = tile(10.5 + 8);
+    bot.nades = ['smoke', 'he'];
+    bot.activeSlot = 4;
+    step(room, 20);
     expect(bot.nades).toEqual(['he']);
   });
 

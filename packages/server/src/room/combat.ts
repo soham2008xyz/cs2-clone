@@ -1,6 +1,7 @@
 import {
   applyArmor,
   BTN,
+  canHoldSlot,
   clampMoney,
   FRIENDLY_FIRE,
   getWeapon,
@@ -15,7 +16,7 @@ import type { Room } from '../room.js';
 import { dropBomb } from './bomb.js';
 import { dropCarriedGuns } from './items.js';
 import { broadcastRoster } from './snapshots.js';
-import { activeWeapon, penVs, slotOf, WARMUP_RESPAWN_TICKS, type PlayerConn } from './types.js';
+import { activeWeapon, equipSlot, loadoutOf, penVs, slotOf, WARMUP_RESPAWN_TICKS, type PlayerConn } from './types.js';
 
 // ── weapons: reload, switch, fire, hits ─────────────────────────────────────
 
@@ -42,10 +43,8 @@ export function switchSlot(room: Room, p: PlayerConn, slot: number): void {
     if (slot === 4) cycleNades(p);
     return;
   }
-  if (!canHold(p, slot)) return;
-  p.activeSlot = slot as 1 | 2 | 3 | 4;
-  p.reloadEndTick = 0;
-  p.nextShotTick = Math.max(p.nextShotTick, room.tick + Math.round(0.25 * TICK_RATE));
+  if (!canHoldSlot(loadoutOf(p), slot)) return;
+  equipSlot(p, slot as PlayerConn['activeSlot'], room.tick);
 }
 
 /** Pressing 4 while already holding a grenade cycles the carried nades. */
@@ -53,14 +52,6 @@ function cycleNades(p: PlayerConn): void {
   if (p.nades.length < 2) return;
   const next = p.nades.shift();
   if (next !== undefined) p.nades.push(next);
-}
-
-/** Slot is 1–4 and the player has something in it (the knife slot is always full). */
-function canHold(p: PlayerConn, slot: number): boolean {
-  if (slot === 1) return Boolean(p.primary);
-  if (slot === 2) return Boolean(p.secondary);
-  if (slot === 4) return p.nades.length > 0;
-  return slot >= 1 && slot <= 4;
 }
 
 /** Off cooldown, not reloading, and (for semi-auto guns) a fresh trigger press. */

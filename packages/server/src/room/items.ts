@@ -1,6 +1,6 @@
 import { dist, getWeapon, PICKUP_RADIUS } from '@cs2d/shared';
 import type { Room } from '../room.js';
-import { fallbackSlot, slotOf, type PlayerConn, type WeaponSlot } from './types.js';
+import { equipSlot, fallbackSlot, slotOf, type GroundWeapon, type PlayerConn, type WeaponSlot } from './types.js';
 
 // ── ground items: drops and pickups ─────────────────────────────────────────
 
@@ -19,20 +19,25 @@ export function tryPickup(room: Room, p: PlayerConn, manual: boolean): void {
   for (const [itemId, item] of room.groundItems) {
     if (dist(item.pos, p.pos) > PICKUP_RADIUS) continue;
     if (!manual && item.blockedFor === p.id) continue;
-    const w = getWeapon(item.weaponId);
-    const slot: WeaponSlot = { id: item.weaponId, ammo: item.ammo, reserve: item.reserve };
-    if (w.cls === 'pistol') {
-      if (p.secondary) continue;
-      p.secondary = slot;
-      p.activeSlot = 2;
-    } else {
-      if (p.primary) continue;
-      p.primary = slot;
-      p.activeSlot = 1;
-    }
+    if (!takeItem(room, p, item)) continue;
     room.groundItems.delete(itemId);
     return;
   }
+}
+
+/** Puts a ground gun into its free slot. Returns false when that slot is already full. */
+function takeItem(room: Room, p: PlayerConn, item: GroundWeapon): boolean {
+  const slot: WeaponSlot = { id: item.weaponId, ammo: item.ammo, reserve: item.reserve };
+  if (getWeapon(item.weaponId).cls === 'pistol') {
+    if (p.secondary) return false;
+    p.secondary = slot;
+    if (!p.primary) equipSlot(p, 2, room.tick); // never pull a rifle holder onto a pistol
+  } else {
+    if (p.primary) return false;
+    p.primary = slot;
+    equipSlot(p, 1, room.tick);
+  }
+  return true;
 }
 
 /** G: drop the currently held gun (primary or secondary) at the player's feet. */
@@ -42,8 +47,7 @@ export function dropActiveWeapon(room: Room, p: PlayerConn): void {
   dropWeapon(room, p, slot);
   if (p.activeSlot === 1) p.primary = null;
   else p.secondary = null;
-  p.activeSlot = fallbackSlot(p);
-  p.reloadEndTick = 0;
+  equipSlot(p, fallbackSlot(p), room.tick);
 }
 
 /** Death drop: both carried guns fall where the victim died. */

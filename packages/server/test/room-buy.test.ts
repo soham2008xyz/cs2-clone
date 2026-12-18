@@ -272,3 +272,28 @@ describe('handleBuy: inherited property ids', () => {
     expect(t.secondary).toBe(secondary);
   });
 });
+
+describe('buy time in the match snapshot', () => {
+  it('flags buy time (bt) during freeze and the buy window, whatever the player position, then drops it', () => {
+    const room = liveRoom(LONG_LIVE);
+    const msgs: Array<{ m?: { ph: string; bt?: 1 }; me?: { buy?: 1 } }> = [];
+    const ws = { send: (raw: string) => { const m = JSON.parse(raw) as { t: string }; if (m.t === 's') msgs.push(m as never); } };
+    const t = room.addPlayer(ws as never, 'T1', 'T');
+    room.addPlayer(null, 'CT1', 'CT');
+    stepUntil(room, () => room.phase === 'freeze');
+    step(room, 2);
+    expect(msgs.at(-1)!.m?.bt).toBe(1);
+
+    t.pos = { x: t.pos.x + 1000, y: t.pos.y }; // out of the buyzone: no buy, but still buy time
+    step(room, 2);
+    expect(msgs.at(-1)!.me?.buy).toBeUndefined();
+    expect(msgs.at(-1)!.m?.bt).toBe(1);
+
+    stepUntil(room, () => room.phase === 'live');
+    step(room, 2);
+    expect(msgs.at(-1)!.m?.bt).toBe(1);
+    step(room, 20 * 60 + 2); // BUY_WINDOW
+    expect(msgs.at(-1)!.m?.ph).toBe('live');
+    expect(msgs.at(-1)!.m?.bt).toBeUndefined();
+  });
+});

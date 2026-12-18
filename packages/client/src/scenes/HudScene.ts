@@ -13,7 +13,8 @@ import {
   type SelfState,
   type TeamId,
 } from '@cs2d/shared';
-import { hpLabel, killfeedColor, weaponLines } from './presentation.js';
+import { isMuted } from '../audio/synth.js';
+import { buyBlockedReason, hpLabel, killfeedColor, weaponLines } from './presentation.js';
 
 interface KillEntry {
   text: Phaser.GameObjects.Text;
@@ -29,6 +30,13 @@ interface SelfPayload {
 }
 
 const MONO = 'monospace';
+/** Top of the killfeed: under the ping readout, which shares the top-right corner. */
+const KILLFEED_TOP = 30;
+const KILLFEED_LINE = 18;
+/** How long the "why you can't buy" line stays up. */
+const BUY_HINT_MS = 1800;
+/** How long the volume level stays up after a change. */
+const VOLUME_HINT_MS = 1500;
 
 /** Screen-fixed UI. Listens to game-level events emitted by GameScene. */
 export class HudScene extends Phaser.Scene {
@@ -59,6 +67,13 @@ export class HudScene extends Phaser.Scene {
   private teamHintText!: Phaser.GameObjects.Text;
   private matchEndPanel!: Phaser.GameObjects.Container;
   private chatOpen = false;
+  /** Last timer text and colour, so a repeat snapshot does not redraw the text canvas. */
+  private timerShown = { text: '', color: '' };
+  private buyHint!: Phaser.GameObjects.Text;
+  private buyHintUntil = 0;
+  private muteText!: Phaser.GameObjects.Text;
+  private volumeText!: Phaser.GameObjects.Text;
+  private volumeUntil = 0;
 
   constructor() {
     super('Hud');
@@ -67,8 +82,10 @@ export class HudScene extends Phaser.Scene {
   create(): void {
     const style = { fontFamily: MONO, fontSize: '18px', color: '#ffffff' };
 
-    this.hurtOverlay = this.add.rectangle(0, 0, this.scale.width * 2, this.scale.height * 2, 0xaa0000, 0).setOrigin(0).setDepth(90);
-    this.blindOverlay = this.add.rectangle(0, 0, this.scale.width * 2, this.scale.height * 2, 0xffffff, 0).setOrigin(0).setDepth(95);
+    this.timerShown = { text: '', color: '' };
+    // sized to the screen in layout()
+    this.hurtOverlay = this.add.rectangle(0, 0, this.scale.width, this.scale.height, 0xaa0000, 0).setOrigin(0).setDepth(90);
+    this.blindOverlay = this.add.rectangle(0, 0, this.scale.width, this.scale.height, 0xffffff, 0).setOrigin(0).setDepth(95);
 
     this.hpText = this.add.text(16, 0, '', { ...style, fontSize: '22px' }).setShadow(1, 1, '#000', 2);
     this.ammoText = this.add.text(0, 0, '', { ...style, fontSize: '22px' }).setOrigin(1, 0).setShadow(1, 1, '#000', 2);
@@ -84,6 +101,9 @@ export class HudScene extends Phaser.Scene {
     this.crosshair = this.add.graphics();
     this.hitmarker = this.add.graphics();
     this.pingText = this.add.text(0, 0, '', { ...style, fontSize: '11px', color: '#888888' }).setOrigin(1, 0);
+    this.buyHint = this.add.text(0, 0, '', { ...style, fontSize: '15px', color: '#ff9b7a' }).setOrigin(0.5).setShadow(1, 1, '#000', 2).setVisible(false);
+    this.muteText = this.add.text(16, 10, 'MUTED [M]', { ...style, fontSize: '12px', color: '#ff9b7a' }).setShadow(1, 1, '#000', 2).setVisible(isMuted());
+    this.volumeText = this.add.text(16, 26, '', { ...style, fontSize: '12px', color: '#dddddd' }).setShadow(1, 1, '#000', 2).setVisible(false);
     this.teamHintText = this.add
       .text(0, 0, '[ = Join T    ] = Join CT', { ...style, fontSize: '13px', color: '#cccccc' })
       .setOrigin(0.5)
@@ -96,7 +116,7 @@ export class HudScene extends Phaser.Scene {
     const keyboard = this.input.keyboard;
     if (!keyboard) throw new Error('HudScene needs keyboard input enabled');
     keyboard.on('keydown-B', () => {
-      if (!this.chatOpen) this.toggleBuy();
+      if (!this.chatOpen) this.onBuyKey();
     });
     keyboard.on('keydown-TAB', (e: KeyboardEvent) => {
       e.preventDefault(); // always: keep browser focus in place, even while typing
@@ -116,6 +136,10 @@ export class HudScene extends Phaser.Scene {
     this.game.events.on('hud:ping', this.onPing, this);
     this.game.events.on('hud:matchend', this.onMatchEnd, this);
     this.game.events.on('chat:toggle', this.onChatToggle, this);
+    this.game.events.on('hud:mute', this.onMute);
+    this.game.events.on('hud:volume', this.onVolume);
+    // Phaser re-emits window blur; a Tab held while alt-tabbing away never sends its keyup
+    this.game.events.on('blur', this.onBlur);
     this.events.once('shutdown', () => {
       this.game.events.off('hud:self', this.onSelf, this);
       this.game.events.off('hud:kill', this.onKill, this);
@@ -127,6 +151,9 @@ export class HudScene extends Phaser.Scene {
       this.game.events.off('hud:ping', this.onPing, this);
       this.game.events.off('hud:matchend', this.onMatchEnd, this);
       this.game.events.off('chat:toggle', this.onChatToggle, this);
+      this.game.events.off('hud:mute', this.onMute);
+      this.game.events.off('hud:volume', this.onVolume);
+      this.game.events.off('blur', this.onBlur);
     });
 
     this.scale.on('resize', () => this.layout());
@@ -136,6 +163,8 @@ export class HudScene extends Phaser.Scene {
   private layout(): void {
     const w = this.scale.width;
     const h = this.scale.height;
+    this.hurtOverlay.setSize(w, h);
+    this.blindOverlay.setSize(w, h);
     this.hpText.setPosition(16, h - 40);
     this.ammoText.setPosition(w - 16, h - 40);
     this.weaponText.setPosition(w - 16, h - 64);
@@ -146,6 +175,7 @@ export class HudScene extends Phaser.Scene {
     this.bannerText.setPosition(w / 2, h * 0.3);
     this.bombHint.setPosition(w / 2, h - 90);
     this.spectateText.setPosition(w / 2, h - 60);
+    this.buyHint.setPosition(w / 2, h - 118);
     this.buyPanel?.setPosition(w / 2, h / 2);
     this.scorePanel?.setPosition(w / 2, h * 0.22);
     this.pingText.setPosition(w - 16, 10);
@@ -195,10 +225,30 @@ export class HudScene extends Phaser.Scene {
     });
   }
 
+  /** B: open the menu if buying is allowed, else say why; always lets an open menu close. */
+  private onBuyKey(): void {
+    if (!this.buyOpen) {
+      const self = this.lastSelf;
+      const reason = buyBlockedReason({ alive: self?.alive ?? false, me: self?.me ?? undefined, match: self?.match ?? undefined });
+      if (reason) {
+        this.showBuyHint(reason);
+        return;
+      }
+    }
+    this.toggleBuy();
+  }
+
+  private showBuyHint(reason: string): void {
+    this.buyHint.setText(reason).setVisible(true);
+    this.buyHintUntil = this.time.now + BUY_HINT_MS;
+  }
+
   private toggleBuy(): void {
     this.buyOpen = !this.buyOpen;
     if (this.buyOpen && this.lastSelf) this.buildBuyPanel(this.lastSelf.team);
     this.buyPanel.setVisible(this.buyOpen);
+    // the crosshair hides while the menu is open, and the page CSS hides the system pointer: show it instead
+    this.input.setDefaultCursor(this.buyOpen ? 'default' : 'none');
     this.game.events.emit('buy:toggle', this.buyOpen);
     this.layout();
   }
@@ -229,6 +279,20 @@ export class HudScene extends Phaser.Scene {
   }
 
   // ── event handlers ────────────────────────────────────────────────────────
+
+  private readonly onMute = (muted: boolean): void => {
+    this.muteText.setVisible(muted);
+  };
+
+  private readonly onVolume = (level: number): void => {
+    const muted = this.muteText.visible ? ' (muted)' : '';
+    this.volumeText.setText(`VOL ${Math.round(level * 100)}%${muted}`).setVisible(true);
+    this.volumeUntil = this.time.now + VOLUME_HINT_MS;
+  };
+
+  private readonly onBlur = (): void => {
+    this.scorePanel.setVisible(false);
+  };
 
   private onChatToggle(open: boolean): void {
     this.chatOpen = open;
@@ -313,8 +377,12 @@ export class HudScene extends Phaser.Scene {
       match.ph === 'waiting' ? 'waiting for both teams…' : `T ${match.st}  —  ${match.sct} CT    round ${match.rn}`,
     );
 
-    // close the buy menu when buying is over
-    if (this.buyOpen && me && !me.buy) this.toggleBuy();
+    // close the buy menu when buying is over, and say why
+    if (this.buyOpen && me && !me.buy) {
+      this.toggleBuy();
+      const reason = buyBlockedReason({ alive, me, match });
+      if (reason) this.showBuyHint(reason);
+    }
 
     // plant/defuse progress
     this.progressBar.clear();
@@ -333,31 +401,41 @@ export class HudScene extends Phaser.Scene {
     const ss = (secs % 60).toString().padStart(2, '0');
     switch (match.ph) {
       case 'waiting':
-        this.timerText.setText('WARMUP').setColor('#aaaaaa');
+        this.showTimer('WARMUP', '#aaaaaa');
         break;
       case 'freeze':
-        this.timerText.setText(`BUY  ${mm}:${ss}`).setColor('#8fd18f');
+        this.showTimer(`BUY  ${mm}:${ss}`, '#8fd18f');
         break;
       case 'live':
-        this.timerText.setText(`${mm}:${ss}`).setColor('#ffffff');
+        this.showTimer(`${mm}:${ss}`, '#ffffff');
         break;
       case 'planted': {
         const blink = Math.floor(this.time.now / 400) % 2 === 0;
-        this.timerText.setText(`⏱ ${secs}`).setColor(blink ? '#ff5544' : '#ffaa88');
+        this.showTimer(`⏱ ${secs}`, blink ? '#ff5544' : '#ffaa88');
         break;
       }
       case 'round_end':
       case 'match_end':
-        this.timerText.setText('');
+        this.showTimer('', this.timerShown.color);
         break;
     }
+  }
+
+  /**
+   * Phaser's setColor redraws the text canvas and re-uploads its texture even when the colour is
+   * unchanged, and this runs on every snapshot (30 Hz): only touch the text when something changed.
+   */
+  private showTimer(text: string, color: string): void {
+    if (text !== this.timerShown.text) this.timerText.setText(text);
+    if (color !== this.timerShown.color) this.timerText.setColor(color);
+    this.timerShown = { text, color };
   }
 
   private onKill(k: { killer: string; victim: string; weapon: string; meKiller: boolean; meVictim: boolean }): void {
     const color = killfeedColor(k);
     const line = k.killer ? `${k.killer}  [${k.weapon}]  ${k.victim}` : `☠  [${k.weapon}]  ${k.victim}`;
     const t = this.add
-      .text(this.scale.width - 16, 16, line, { fontFamily: MONO, fontSize: '13px', color })
+      .text(this.scale.width - 16, KILLFEED_TOP + this.killfeed.length * KILLFEED_LINE, line, { fontFamily: MONO, fontSize: '13px', color })
       .setOrigin(1, 0)
       .setShadow(1, 1, '#000', 2);
     this.killfeed.push({ text: t, until: this.time.now + 6000 });
@@ -372,6 +450,8 @@ export class HudScene extends Phaser.Scene {
     const now = this.time.now;
 
     if (this.bannerText.visible && this.bannerUntil <= now) this.bannerText.setVisible(false);
+    if (this.buyHint.visible && this.buyHintUntil <= now) this.buyHint.setVisible(false);
+    if (this.volumeText.visible && this.volumeUntil <= now) this.volumeText.setVisible(false);
 
     this.killfeed = this.killfeed.filter((e) => {
       if (e.until <= now) {
@@ -380,7 +460,7 @@ export class HudScene extends Phaser.Scene {
       }
       return true;
     });
-    this.killfeed.forEach((e, i) => e.text.setPosition(this.scale.width - 16, 16 + i * 18));
+    this.killfeed.forEach((e, i) => e.text.setPosition(this.scale.width - 16, KILLFEED_TOP + i * KILLFEED_LINE));
 
     const p = this.input.activePointer;
     this.crosshair.clear();

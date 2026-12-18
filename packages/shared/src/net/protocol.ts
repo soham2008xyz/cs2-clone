@@ -80,6 +80,9 @@ export interface SelfState {
   money: number;
   slot: number; // 1 primary, 2 secondary, 3 knife, 4 grenade
   weapon: string;
+  pw?: string; // primary weapon id, if carried (client predicts slot switches from it)
+  sw?: string; // secondary weapon id, if carried
+  cd?: number; // ticks, from the next one, before the held weapon can fire or throw (draw delay, throw cooldown)
   reload: number; // ticks until reload completes (0 = not reloading)
   bomb?: 1; // carrying the bomb
   kit?: 1; // has defuse kit
@@ -117,6 +120,7 @@ export interface MatchSnap {
   sct: number; // score of current CT side
   bomb?: [number, number, 0 | 1]; // x, y, 0 = dropped, 1 = planted
   prog?: number; // own plant/defuse progress 0..1
+  bt?: 1; // buy time: freeze or the buy window after it (the buy zone still applies)
 }
 
 /** Dropped weapon on the ground: [itemId, weaponId, x, y] */

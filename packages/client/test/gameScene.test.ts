@@ -254,6 +254,23 @@ describe('GameScene.update — entities and camera', () => {
     expect(g.listener).toEqual(g.predictor.pos);
   });
 
+  it('goes back to the own entity once the spectated teammate dies and no one is left', () => {
+    g.alive = false;
+    sampled.set(2, remote(100, 200));
+    g.update(0, 0);
+    expect(g.spectateTarget).toBe(2);
+
+    sampled.set(2, remote(100, 200, 0)); // the last teammate dies
+    g.update(0, 0);
+    const own = g.entities.get(1)!.sprite;
+    const follows = g.cameras.main.calls.filter((c) => c.method === 'startFollow');
+    expect(follows.at(-1)!.args[0]).toBe(own);
+    expect({ x: own.x, y: own.y }).toEqual(g.listener);
+    expect(g.listener).toEqual(g.predictor.pos);
+    expect(g.spectateTarget).toBe(1);
+    expect(g.game.events.payloads('hud:spectate').at(-1)).toEqual([null]);
+  });
+
   it('keeps following self during warmup even while dead', () => {
     g.alive = false;
     g.match = { ph: 'waiting', end: 0, rn: 0, st: 0, sct: 0 };

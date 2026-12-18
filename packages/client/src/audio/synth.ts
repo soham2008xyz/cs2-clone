@@ -16,16 +16,51 @@ export interface SynthParams {
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-let muted = false;
-
+const MUTE_KEY = 'cs2d:muted';
+const VOLUME_KEY = 'cs2d:volume';
+/** Master gain at full volume; the player's volume (0..1) scales it. */
 const MASTER_VOLUME = 0.5;
+
+/** Storage can be missing or throw (privacy modes, blocked site data). */
+function loadMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function loadVolume(): number {
+  try {
+    const v = Number(localStorage.getItem(VOLUME_KEY) ?? '1');
+    return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/** Storage can throw; the setting still applies to this session. */
+function save(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // not saved
+  }
+}
+
+let muted = loadMuted();
+let volume = loadVolume();
+
+function masterGain(): number {
+  return muted ? 0 : MASTER_VOLUME * volume;
+}
 
 function ensureCtx(): AudioContext | null {
   if (ctx) return ctx;
   try {
     ctx = new AudioContext();
     master = ctx.createGain();
-    master.gain.value = MASTER_VOLUME;
+    master.gain.value = masterGain();
     master.connect(ctx.destination);
   } catch {
     ctx = null; // no audio support — stay silent
@@ -41,8 +76,21 @@ export function unlockAudio(): void {
 
 export function toggleMute(): boolean {
   muted = !muted;
-  if (master) master.gain.value = muted ? 0 : MASTER_VOLUME;
+  if (master) master.gain.value = masterGain();
+  save(MUTE_KEY, muted ? '1' : '0');
   return muted;
+}
+
+/** Nudge the volume by `delta` (kept in 0..1, rounded to tenths); returns the new level. */
+export function changeVolume(delta: number): number {
+  volume = Math.min(1, Math.max(0, Math.round((volume + delta) * 10) / 10));
+  if (master) master.gain.value = masterGain();
+  save(VOLUME_KEY, String(volume));
+  return volume;
+}
+
+export function getVolume(): number {
+  return volume;
 }
 
 export function isMuted(): boolean {

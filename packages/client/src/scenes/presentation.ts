@@ -1,4 +1,4 @@
-import { getGrenade, type SelfState, type TeamId } from '@cs2d/shared';
+import { getGrenade, type MatchSnap, type SelfState, type TeamId } from '@cs2d/shared';
 
 /** Health readout, with armor (and a + for helmet) when worn; blank while dead. */
 export function hpLabel(hp: number, alive: boolean, me: SelfState | null): string {
@@ -18,6 +18,24 @@ export function weaponLines(me: SelfState): { ammo: string; weapon: string } {
   const weapon = me.weapon.toUpperCase() + (me.kit ? '  +KIT' : '');
   if (me.reload > 0) return { ammo: 'RELOADING', weapon };
   return { ammo: `${me.ammo} / ${me.reserve}`, weapon };
+}
+
+/** What buyBlockedReason needs; `me` and `match` are absent before the first snapshot. */
+export interface BuyState {
+  alive: boolean;
+  me?: SelfState;
+  match?: MatchSnap;
+}
+
+/**
+ * Why the buy menu won't open (null when it may). `bt` on the match says whether it is still buy time.
+ * Optional fields rather than `| null` unions: Codacy reads @cs2d/shared types as any and flags such unions.
+ */
+export function buyBlockedReason({ alive, me, match }: BuyState) {
+  if (me?.buy) return null;
+  if (!alive) return 'Dead players cannot buy';
+  if (!me || !match || match.ph === 'waiting') return 'Buying opens when the round starts';
+  return match.bt ? 'Not in buy zone' : 'Buy time over';
 }
 
 export function killfeedColor(k: { meKiller: boolean; meVictim: boolean }): string {

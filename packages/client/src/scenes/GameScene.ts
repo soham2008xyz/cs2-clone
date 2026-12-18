@@ -4,6 +4,7 @@ import {
   getMap,
   listMaps,
   GRENADES,
+  loadoutFromSelf,
   PFLAG,
   PROTOCOL_VERSION,
   TICK_MS,
@@ -25,7 +26,7 @@ import {
 import { playerTexture } from './BootScene.js';
 import { nadeColor, teamChatColor } from './presentation.js';
 import { sfx } from '../audio/sfx.js';
-import { toggleMute, unlockAudio } from '../audio/synth.js';
+import { changeVolume, toggleMute, unlockAudio } from '../audio/synth.js';
 import { appendChatLine, initChat } from '../chat.js';
 import { closeMessage } from '../net/closeReasons.js';
 import { ConnectTimeoutError, Connection, loadResumeToken, saveResumeToken, serverUrl } from '../net/connection.js';
@@ -42,6 +43,10 @@ import { initPause, teardownPause } from '../pause.js';
 const SESSION_END_DELAY_MS = 3000;
 /** Shown when this page is older or newer than the server it reached. */
 const RELOAD_MESSAGE = 'This room needs a newer client — reload the page';
+/** How long after a buy request a money drop still counts as that purchase (plays the buy sound). */
+const BUY_CONFIRM_MS = 1000;
+/** Volume change per press of - or =. */
+const VOLUME_STEP = 0.1;
 const MATCH_END_DELAY_MS = 8000;
 /** Most tracers kept at once; drawTracers prunes the rest, but only while the scene updates. */
 export const MAX_TRACERS = 200;
@@ -135,15 +140,18 @@ export class GameScene extends Phaser.Scene {
   private listener = { x: 0, y: 0 }; // positional-audio ear (camera subject)
   private nextBeepAt = 0;
   private wasReloading = false;
+  /** Until when a money drop counts as a purchase we asked for (scene time, ms). */
+  private buyPendingUntil = 0;
 
   constructor() {
     super('Game');
   }
 
   create(): void {
-    (window as unknown as { __scene: GameScene }).__scene = this; // debug/testing handle
+    if (import.meta.env.DEV) (window as unknown as { __scene?: GameScene }).__scene = this; // dev-only debug handle
     this.buyOpen = false; // scene instances are reused on restart
     this.attackLatched = false;
+    this.buyPendingUntil = 0;
     this.paused = false;
     this.reconnectAttempt = 0;
     if (!listMaps().includes(session.map)) {
@@ -198,7 +206,9 @@ export class GameScene extends Phaser.Scene {
     hotkey('THREE', () => (this.pendingSlot = 3));
     hotkey('FOUR', () => (this.pendingSlot = 4));
     hotkey('SPACE', () => this.spectateIndex++);
-    hotkey('M', () => toggleMute());
+    hotkey('M', () => this.game.events.emit('hud:mute', toggleMute()));
+    hotkey('MINUS', () => this.game.events.emit('hud:volume', changeVolume(-VOLUME_STEP)));
+    hotkey('PLUS', () => this.game.events.emit('hud:volume', changeVolume(VOLUME_STEP))); // the =/+ key
     this.input.once('pointerdown', () => unlockAudio()); // browsers gate audio behind a gesture
     hotkey('OPEN_BRACKET', () => this.conn.send({ t: 'team', team: 'T' }));
     hotkey('CLOSED_BRACKET', () => this.conn.send({ t: 'team', team: 'CT' }));
@@ -215,6 +225,8 @@ export class GameScene extends Phaser.Scene {
       this.clearReconnectTimer();
       this.clearSessionEndTimer();
       teardownPause();
+      const w = window as unknown as { __scene?: GameScene };
+      if (w.__scene === this) delete w.__scene;
     });
 
     initPause({
@@ -278,7 +290,10 @@ export class GameScene extends Phaser.Scene {
     this.conn.onSnapshot = (msg) => {
       this.buffer.push(msg);
       this.lastServerTick = msg.k;
-      if (msg.me) this.me = msg.me;
+      if (msg.me) {
+        if (this.me && msg.me.money < this.me.money && this.time.now < this.buyPendingUntil) sfx('buy');
+        this.me = msg.me;
+      }
       this.match = msg.m ?? null;
       this.groundItems = msg.g ?? [];
       this.nades = msg.n ?? [];
@@ -294,10 +309,10 @@ export class GameScene extends Phaser.Scene {
         if (!this.spawned || (self[1] !== 0 && Math.hypot(self[1] - this.predictor.pos.x, self[2] - this.predictor.pos.y) > 200)) {
           // first snapshot or teleport (round start respawn): snap hard
           this.predictor.pos = { x: self[1], y: self[2] };
-          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, false);
+          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, false, msg.me && loadoutFromSelf(msg.me));
           this.spawned = true;
         } else {
-          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, canMove);
+          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, canMove, msg.me && loadoutFromSelf(msg.me));
         }
         this.game.events.emit('hud:self', {
           hp: this.myHp,
@@ -570,7 +585,8 @@ export class GameScene extends Phaser.Scene {
 
   private onBuy(item: string): void {
     this.conn.send({ t: 'buy', item });
-    sfx('buy');
+    // the sound waits for the server to take the money, so a refused buy stays silent
+    this.buyPendingUntil = this.time.now + BUY_CONFIRM_MS;
   }
 
   /** Additive glow burst for HE / C4 detonations. */
@@ -727,11 +743,10 @@ export class GameScene extends Phaser.Scene {
       this.accumulator -= TICK_MS;
       const aim = this.pointerAim();
       const buttons = this.pollButtons();
-      const mobility = (this.me && WEAPONS[this.me.weapon]?.mobility) ?? 1;
       const canMove = this.alive && this.match?.ph !== 'freeze';
       const input = this.predictor.buildInput(buttons, aim, this.lastServerTick, this.pendingSlot, this.alive || this.spectateTarget < 0 || this.spectateTarget === this.myId ? undefined : this.spectateTarget);
       this.pendingSlot = undefined;
-      this.predictor.applyLocal(input, canMove, mobility);
+      this.predictor.applyLocal(input, canMove);
       this.conn.send(input);
     }
   }
@@ -768,17 +783,19 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Camera: follow self while alive, otherwise spectate a living teammate. Returns the vision origin. */
+  /**
+   * Camera: follow self while alive, otherwise spectate a living teammate. With no teammate
+   * left it falls back to the own entity, so camera, fog and HUD all agree. Returns the vision origin.
+   */
   private updateCamera(me: Entity | null, sampled: SampledStates): Vec2 {
-    if (this.alive || this.match?.ph === 'waiting') {
-      if (me && this.spectateTarget !== this.myId) {
-        this.cameras.main.startFollow(me.sprite, true, 0.15, 0.15);
-        this.spectateTarget = this.myId;
-        this.game.events.emit('hud:spectate', null);
-      }
-      return this.predictor.pos;
+    const spectating = this.alive || this.match?.ph === 'waiting' ? null : this.spectateTeammate(sampled);
+    if (spectating) return spectating;
+    if (me && this.spectateTarget !== this.myId) {
+      this.cameras.main.startFollow(me.sprite, true, 0.15, 0.15);
+      this.spectateTarget = this.myId;
+      this.game.events.emit('hud:spectate', null);
     }
-    return this.spectateTeammate(sampled) ?? this.predictor.pos;
+    return this.predictor.pos;
   }
 
   private spectateTeammate(sampled: SampledStates): Vec2 | null {

@@ -14,15 +14,18 @@ import {
 } from '@cs2d/shared';
 import type { Room } from '../room.js';
 import { dropWeapon } from './items.js';
-import { sec, type PlayerConn, type WeaponSlot } from './types.js';
+import { equipSlot, sec, type PlayerConn, type WeaponSlot } from './types.js';
 
 // ── buy system ──────────────────────────────────────────────────────────────
 
+/** Freeze time, or the BUY_WINDOW seconds after it. */
+export function buyTimeOpen(room: Room): boolean {
+  if (room.phase === 'freeze') return true;
+  return room.phase === 'live' && room.tick < room.liveStartTick + sec(BUY_WINDOW);
+}
+
 export function buyingAllowed(room: Room, p: PlayerConn): boolean {
-  if (!p.alive) return false;
-  if (room.phase === 'freeze') return inBuyzone(room, p);
-  if (room.phase === 'live' && room.tick < room.liveStartTick + sec(BUY_WINDOW)) return inBuyzone(room, p);
-  return false;
+  return p.alive && buyTimeOpen(room) && inBuyzone(room, p);
 }
 
 function inBuyzone(room: Room, p: PlayerConn): boolean {
@@ -93,11 +96,10 @@ function buyWeapon(room: Room, p: PlayerConn, item: string): void {
   if (w.cls === 'pistol') {
     if (p.secondary) dropWeapon(room, p, p.secondary); // replace = drop old
     p.secondary = slot;
-    p.activeSlot = 2;
+    equipSlot(p, 2, room.tick);
   } else {
     if (p.primary) dropWeapon(room, p, p.primary); // replace = drop old
     p.primary = slot;
-    p.activeSlot = 1;
+    equipSlot(p, 1, room.tick);
   }
-  p.reloadEndTick = 0;
 }

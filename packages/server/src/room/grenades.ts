@@ -19,6 +19,7 @@ import {
   SMOKE_DURATION,
   SMOKE_RADIUS,
   stepGrenade,
+  throwLoadoutGrenade,
   TICK_DT,
   type GrenadeKind,
   type InputMsg,
@@ -28,7 +29,7 @@ import type { Room } from '../room.js';
 import { dropBomb } from './bomb.js';
 import { dropCarriedGuns } from './items.js';
 import { broadcastRoster } from './snapshots.js';
-import { penVs, sec, WARMUP_RESPAWN_TICKS, type ActiveNade, type FireZone, type PlayerConn, type SmokeZone } from './types.js';
+import { equipSlot, loadoutOf, penVs, sec, WARMUP_RESPAWN_TICKS, type ActiveNade, type FireZone, type PlayerConn, type SmokeZone } from './types.js';
 
 // Physical detonation windows (smokes bloom at rest, fire ignites on impact)
 const SMOKE_MIN_AIR_SEC = 0.5;
@@ -43,6 +44,7 @@ export function throwGrenade(room: Room, p: PlayerConn, input: InputMsg): void {
   // Tick-based, like gun fire: covers the draw delay set by switchSlot and the
   // gap between throws, so a burst of queued inputs can't empty the belt at once.
   if (room.tick < p.nextShotTick) return;
+  const after = throwLoadoutGrenade(loadoutOf(p)); // shared with client prediction
   const next = p.nades.shift();
   if (next === undefined) return;
   const kind = next as GrenadeKind;
@@ -54,7 +56,7 @@ export function throwGrenade(room: Room, p: PlayerConn, input: InputMsg): void {
   room.emit({ e: 'nade_throw', kind, x: p.pos.x, y: p.pos.y }, undefined, p.id);
   p.nextShotTick = room.tick + sec(GRENADE_THROW_COOLDOWN);
 
-  if (p.nades.length === 0) p.activeSlot = p.primary ? 1 : 2;
+  if (after.slot !== p.activeSlot) equipSlot(p, after.slot as PlayerConn['activeSlot'], room.tick);
 }
 
 export function smokeRadius(room: Room, s: SmokeZone): number {
