@@ -13,7 +13,7 @@ npm install
 npm run dev:server        # tsx watch, http + ws on :8090
 npm run dev:client        # Vite on :5173 (open this one in the browser)
 npm run build             # typecheck, then client (Vite → packages/client/dist); the server has no build step
-npm start                 # single process via tsx (a runtime dep): serves built client + game API on :8090 ($PORT)
+npm start                 # single process via tsx (a runtime dep): serves built client + game API on :8090, or the port in the env var named PORT
 
 npm test                  # vitest in shared, server, client (in that order)
 npm run test:coverage     # same, with lcov for Sonar
