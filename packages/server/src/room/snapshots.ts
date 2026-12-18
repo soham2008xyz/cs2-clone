@@ -214,13 +214,17 @@ function eventsFor(room: Room, p: PlayerConn, events: QueuedEvent[], seen: Map<n
   const ev: GameEvent[] = [];
   for (const e of events) {
     if (e.to !== undefined && e.to !== p.id) continue;
-    if (e.src !== undefined) {
-      const src = room.players.get(e.src);
-      if (src && src.team !== p.team && !seen.get(src.id)?.live) continue; // hidden enemy's shot or throw
-    }
+    if (fromHiddenEnemy(room, p, e, seen)) continue;
     pushSighted(ev, room, p, e, vantages, smokes);
   }
   return ev;
+}
+
+/** A shot or throw by an enemy the recipient cannot see. */
+function fromHiddenEnemy(room: Room, p: PlayerConn, e: QueuedEvent, seen: Map<number, Sighting<PlayerSnap>>): boolean {
+  if (e.src === undefined) return false;
+  const src = room.players.get(e.src);
+  return src !== undefined && src.team !== p.team && !seen.get(src.id)?.live;
 }
 
 /** Push the event itself, or for a positional world event out of the recipient's view, its hidden form (if any). */

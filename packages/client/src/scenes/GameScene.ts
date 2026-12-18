@@ -461,10 +461,7 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'planted':
-        this.game.events.emit('hud:banner', { text: ev.s ? `BOMB PLANTED AT SITE ${ev.s}` : 'THE BOMB HAS BEEN PLANTED', color: '#ff8866', ttl: 3500 });
-        // CTs who cannot see the bomb get only the site, so the plant sound has no position to come from
-        if (ev.x !== undefined && ev.y !== undefined) sfx('plant', { x: ev.x, y: ev.y }, this.listener);
-        this.nextBeepAt = 0;
+        this.onPlanted(ev);
         break;
       case 'defused':
         this.game.events.emit('hud:banner', { text: 'BOMB DEFUSED', color: '#7db8ff', ttl: 3500 });
@@ -484,29 +481,16 @@ export class GameScene extends Phaser.Scene {
       case 'swap':
         this.game.events.emit('hud:banner', { text: 'SWITCHING SIDES', color: '#ffffff', ttl: 4000 });
         break;
-      case 'match_end': {
-        const label = ev.winner === 'T' ? 'TERRORISTS WIN THE MATCH' : 'COUNTER-TERRORISTS WIN THE MATCH';
-        this.game.events.emit('hud:banner', { text: label, color: '#ffe680', ttl: 8000 });
-        this.game.events.emit('hud:matchend', { winner: ev.winner, roster: [...this.roster.values()] });
-        trackMatchEnd(ev.winner === this.myTeam ? 'win' : 'loss', session.map);
-        this.scheduleSessionEnd(MATCH_END_DELAY_MS, () => {
-          this.conn.disconnect();
-          this.game.events.emit('session:end');
-        });
+      case 'match_end':
+        this.onMatchEnd(ev.winner);
         break;
-      }
       case 'he_pop':
         if (ev.h) sfx('he_boom', { x: ev.x, y: ev.y }, this.listener); // heard only: coarse spot, draw nothing
         else this.onHePop(ev.x, ev.y);
         break;
-      case 'flash_pop': {
-        if (!ev.h && !tabHidden()) {
-          const pop = this.add.circle(ev.x, ev.y, 10, 0xffffff, 0.95).setDepth(30);
-          this.tweens.add({ targets: pop, radius: 40, alpha: 0, duration: 250, onComplete: () => pop.destroy() });
-        }
-        sfx('flash_pop', { x: ev.x, y: ev.y }, this.listener);
+      case 'flash_pop':
+        this.onFlashPop(ev);
         break;
-      }
       case 'smoke_pop':
         sfx('smoke_pop', { x: ev.x, y: ev.y }, this.listener);
         break; // cloud itself renders from the zone snapshot
@@ -514,6 +498,33 @@ export class GameScene extends Phaser.Scene {
         sfx('molly_ignite', { x: ev.x, y: ev.y }, this.listener);
         break; // fire renders from the zone snapshot
     }
+  }
+
+  private onPlanted(ev: Extract<GameEvent, { e: 'planted' }>): void {
+    this.game.events.emit('hud:banner', { text: ev.s ? `BOMB PLANTED AT SITE ${ev.s}` : 'THE BOMB HAS BEEN PLANTED', color: '#ff8866', ttl: 3500 });
+    // CTs who cannot see the bomb get only the site, so the plant sound has no position to come from
+    if (ev.x !== undefined && ev.y !== undefined) sfx('plant', { x: ev.x, y: ev.y }, this.listener);
+    this.nextBeepAt = 0;
+  }
+
+  private onMatchEnd(winner: TeamId): void {
+    const label = winner === 'T' ? 'TERRORISTS WIN THE MATCH' : 'COUNTER-TERRORISTS WIN THE MATCH';
+    this.game.events.emit('hud:banner', { text: label, color: '#ffe680', ttl: 8000 });
+    this.game.events.emit('hud:matchend', { winner, roster: [...this.roster.values()] });
+    trackMatchEnd(winner === this.myTeam ? 'win' : 'loss', session.map);
+    this.scheduleSessionEnd(MATCH_END_DELAY_MS, () => {
+      this.conn.disconnect();
+      this.game.events.emit('session:end');
+    });
+  }
+
+  private onFlashPop(ev: Extract<GameEvent, { e: 'flash_pop' }>): void {
+    if (!ev.h && !tabHidden()) {
+      // heard only (h): the spot is coarse, so draw nothing
+      const pop = this.add.circle(ev.x, ev.y, 10, 0xffffff, 0.95).setDepth(30);
+      this.tweens.add({ targets: pop, radius: 40, alpha: 0, duration: 250, onComplete: () => pop.destroy() });
+    }
+    sfx('flash_pop', { x: ev.x, y: ev.y }, this.listener);
   }
 
   private onShot(ev: Extract<GameEvent, { e: 'shot' }>): void {
