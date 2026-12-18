@@ -3,6 +3,7 @@ set -euo pipefail
 
 export PATH="/usr/local/bin:${PATH}"
 
+# Keep the major in step with .nvmrc and package.json engines.
 NODE_VERSION="24.15.0"
 # sha256 of node-v${NODE_VERSION}-linux-x64.tar.xz, from https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt.
 # Update both lines together.

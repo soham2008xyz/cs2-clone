@@ -32,19 +32,24 @@ Quick Match plays Dust II; **Create Room** lets you pick a map: Dust II
 ### Single-server (production) mode
 
 ```bash
-npm run build   # builds the client bundle and type-checks everything
+npm run build   # type-checks all packages, then builds the client bundle
 npm start       # serves the built client AND the game API/ws on :8090
 ```
 
 Then open <http://localhost:8090> — no Vite needed; one Node process runs
-the whole game.
+the whole game. Set `PORT` to listen somewhere else.
+
+The server runs its TypeScript source through `tsx`, a runtime dependency, so
+`npm ci --omit=dev && npm start` works once the client is built. Building
+needs the dev dependencies (Vite, TypeScript).
 
 ## Deployment
 
 Deployed on [Render](https://render.com)'s free Web Service tier, configured
 via `render.yaml` at the repo root — Render builds and runs the same
 single-server production mode described above, so the one process serves
-the client and the game/ws API from one URL. Pushing to `main` auto-deploys.
+the client and the game/ws API from one URL. Render sets `PORT`, and the
+server listens on it. Pushing to `main` auto-deploys.
 
 Free-tier caveat: the service sleeps after 15 minutes with no inbound
 traffic, so the *first* request after a long idle period can take up to
@@ -147,10 +152,10 @@ kevlar) makes that armor absorb 15% more, and CTs can buy a **Defuse Kit**
 ## Testing
 
 ```bash
-npm test                              # shared + server unit tests
-node scripts/integration-round.mjs    # 2-client round/economy/utility e2e test
-node scripts/integration-bots.mjs     # 5v5 bot-vs-bot autonomous play test
-npm run test:site                     # landing page build
+npm test                    # shared, server and client unit tests
+npm run typecheck           # tsc over src and tests in all packages
+npm run test:integration    # round, bot-vs-bot and malformed-input e2e tests (each spawns a server)
+npm run test:site           # landing page build
 ```
 
 ## Architecture

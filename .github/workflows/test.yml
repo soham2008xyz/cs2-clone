@@ -16,19 +16,15 @@ jobs:
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-    strategy:
-      matrix:
-        node-version: [24]
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history for SonarCloud blame / new-code detection
 
-      - name: Use Node.js ${{ matrix.node-version }}
+      - name: Use Node.js from .nvmrc
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version-file: .nvmrc
           cache: 'npm'
 
       # No dependency lifecycle scripts: the only one (esbuild postinstall) is an
@@ -45,9 +41,7 @@ jobs:
       - name: Run integration tests
         run: npm run test:integration
 
-      - name: Build server
-        run: npm run build -w @cs2d/server
-
+      # Typecheck already ran above, so build only the client bundle here
       - name: Build client
         run: npm run build -w @cs2d/client
 
@@ -56,7 +50,7 @@ jobs:
 
       # Scanner plugins and analyzers; skipped with the scan when there is no token
       - name: Cache SonarCloud packages
-        if: matrix.node-version == 24 && env.SONAR_TOKEN != ''
+        if: env.SONAR_TOKEN != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.sonar/cache
@@ -65,5 +59,5 @@ jobs:
 
       # Skipped when SONAR_TOKEN is unavailable (e.g. PRs from forks)
       - name: SonarCloud scan
-        if: matrix.node-version == 24 && env.SONAR_TOKEN != ''
+        if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
