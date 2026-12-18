@@ -35,7 +35,10 @@
 
 - CI (`.github/workflows/test.yml`, Node 24) installs with `npm ci --ignore-scripts`. It skips the esbuild postinstall on purpose.
 - CI has three jobs:
-  - `test` runs `test:coverage`, `typecheck` (all packages, tests included) and `lint`, builds the client, runs `test:smoke`, then `test:site` and `build:site` (the static landing page in `site/`, plain Node, no deps). It uploads the lcov files as the `coverage` artifact.
+  - `test` runs `test:coverage`, `typecheck` (all packages, tests included) and `lint`.
+  - `test` then builds the client and runs `test:smoke`.
+  - `test` also runs `test:site` and `build:site` (the static landing page in `site/`, plain Node, no deps).
+  - `test` uploads the lcov files as the `coverage` artifact.
   - `integration` runs `test:integration` on its own runner, beside `test`.
   - `sonar` waits for `test`, downloads `coverage` and runs the SonarCloud scan, beside `integration`.
 - `SONAR_TOKEN` is set only on the token check and scan steps, never job-wide.
