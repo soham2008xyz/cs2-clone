@@ -87,7 +87,7 @@ export function tryFire(room: Room, p: PlayerConn, input: InputMsg): void {
     { origin: p.pos, aim: input.a, spread, weapon: w, shooterTeam: p.team },
     lagCompensatedTargets(room, p),
     room.map,
-    room.rng,
+    room.spreadRng,
     FRIENDLY_FIRE,
   );
   room.emit({ e: 'shot', id: p.id, x: p.pos.x, y: p.pos.y, tx: result.end.x, ty: result.end.y, w: w.id }, undefined, p.id);
