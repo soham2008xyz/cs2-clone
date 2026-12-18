@@ -61,9 +61,9 @@
 - The Cloud Agent `install` and `start` scripts live in `.cursor/`.
 - `install.sh` installs Node 24 into `/usr/local/bin`, then runs `npm ci --ignore-scripts`.
 - `start.sh` starts `dev:server` on `:8090` and Vite on `:5173`, in tmux.
-- Put `/usr/local/bin` first on `PATH`, so Node 24 wins over the image default.
+- Put `/usr/local/bin` first in the shell's search path, so Node 24 wins over the image default.
 - Manual testing in the browser: open `http://localhost:5173`, enter a name, then pick **Quick Match vs Bots** or **Create Room**.
-- Server health: `GET http://localhost:8090/rooms`.
+- Server health: open `http://localhost:8090/rooms`; it should list rooms.
 - Integration and smoke scripts spawn their own server on a free port (`PORT=0`, via `scripts/lib/spawn-server.mjs`), so running dev servers do not clash with them.
 
 ## Development gotchas

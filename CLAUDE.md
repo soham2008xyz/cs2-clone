@@ -51,7 +51,7 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 
 1. **Client → server** (`shared/src/net/protocol.ts`). JSON messages, with a `t` discriminator and short keys to keep them small. `InputMsg` carries:
    - `s`, a sequence number
-   - `b`, a `BTN` bitmask
+   - `b`, the held buttons as a bitmask (the `BTN` flags in `protocol.ts`)
    - `a`, the aim angle
    - `k`, the latest server tick the client has seen
 2. **Server tick** (`Room.step()` in `server/src/room.ts`, 60Hz):
@@ -72,13 +72,16 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 ### Server (`packages/server`)
 
 - `app.ts` (`startServer`, started by the thin `index.ts`) is plain `node:http` plus `ws`.
-  - It serves `GET /rooms` (the Render health check) and `POST /rooms`.
-  - It upgrades websockets with `?room=CODE`.
-  - Any other GET gets the built client, with an SPA fallback.
+  - `/rooms` lists rooms (Render's health check uses it) and creates one on a POST request.
+  - A websocket upgrade names its room in the query string: `?room=` plus the room code.
+  - Every other path gets the built client. Unknown paths get `index.html`, so client-side routes work.
 - `RoomManager` creates and reaps `Room`s, which have 4-letter codes.
 - `Room` owns the state and the tick for one match. Phases (`waiting → freeze → live → planted → round_end → match_end`) and `step()` stay in `room.ts`.
 - Each area's rules live in `room/*.ts` (`players`, `buy`, `items`, `bomb`, `rounds`, `combat`, `grenades`, `snapshots`, `afk`), as functions that take the `Room`. Shared types are in `room/types.ts`.
-- Bots (`bots/`) are `PlayerConn`s with `ws: null`. `bot.think()` produces the same `InputMsg`s a client sends, and they go through `Room.handleInput`. Never give bots a side door into state; if a bot needs data, expose it the way a client would get it. `pathfinding.ts` works on the compiled map grid.
+- Bots (`bots/`) are `PlayerConn`s with `ws: null`.
+  - `bot.think()` produces the same `InputMsg`s a client sends, and they go through `Room.handleInput`.
+  - Never give bots a side door into state. If a bot needs data, expose it the way a client would get it.
+  - `pathfinding.ts` works on the compiled map grid.
 - `lagcomp.ts` keeps one second of positions. On a shot, `Room` rewinds targets to `clientSeenTick − INTERP_DELAY_TICKS`, so hits match what the shooter saw.
 
 ### Client (`packages/client`)
@@ -95,7 +98,11 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 
 ### Maps
 
-`compile.ts` compiles each `MapDef` (`shared/src/map/`) once into a `CompiledMap` grid. The server uses the grid for collision and pathfinding. The client uses it for the tilemap and prediction. `dust2.ts` shows the carve-based authoring pattern. `testarena.ts` is the small map the integration tests use. Register new maps in `registry.ts`.
+- `compile.ts` compiles each `MapDef` (`shared/src/map/`) once into a `CompiledMap` grid.
+- The server uses the grid for collision and pathfinding. The client uses it for the tilemap and prediction.
+- `dust2.ts` shows the carve-based authoring pattern.
+- `testarena.ts` is the small map the integration tests use.
+- Register new maps in `registry.ts`.
 
 ### Data-driven content
 
