@@ -114,7 +114,7 @@ Weapon and grenade stats live in `weapons.data.ts` and `grenades.data.ts`. Add o
 
 ## Testing notes
 
-- Server tests drive `Room` directly (see `server/test/room*.test.ts`). Look at the helpers there before writing new ones.
+- Server tests drive `Room` directly. The `packages/server/test/room*.test.ts` files hold helpers; reuse them before writing new ones.
 - Client tests run under jsdom, which has no real canvas, so Phaser is replaced by hand-written fakes (`client/test/phaserFakes.ts`).
 - If a new scene test needs more of Phaser, extend those fakes.
 - `.claude/plans/*.md` hold past audit and fix plans. They are history, not current instructions.
