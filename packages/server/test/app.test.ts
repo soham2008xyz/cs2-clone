@@ -94,6 +94,16 @@ describe('HTTP', () => {
     expect(next.status).toBe(200);
   });
 
+  it('cuts the connection when a handler throws after writing its headers, and keeps serving', async () => {
+    const warn = vi.mocked(console.warn);
+    // a BigInt code makes JSON.stringify throw after POST /rooms has written its 200 headers
+    vi.spyOn(server.manager, 'create').mockReturnValueOnce({ code: 1n, map: 'testarena' } as unknown as ReturnType<typeof server.manager.create>);
+    await expect(fetch(`${base()}/rooms`, { method: 'POST', body: JSON.stringify({ map: 'testarena' }) })).rejects.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[http] request failed:'));
+    const next = await fetch(`${base()}/rooms`);
+    expect(next.status).toBe(200);
+  });
+
   it('rate-limits room creation per IP', async () => {
     const limited = await startServer({ port: 0, env: { CS2D_CREATE_BURST: '1', CS2D_CREATE_PER_MIN: '1' }, clientDist });
     try {
