@@ -1,4 +1,4 @@
-// ESLint 9 rules: `npm run lint` runs them, and so does Codacy once its ESLint 9 tool is set to
+// ESLint rules: `npm run lint` runs them, and so does Codacy once its ESLint tool is set to
 // "Configuration file" (repository → Code patterns). Without this file Codacy runs its default
 // rules, which read TypeScript without type info and flag many false issues.
 //
