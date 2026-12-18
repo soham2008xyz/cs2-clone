@@ -99,26 +99,32 @@ export type GameEvent =
   | { e: 'kill'; k: number; v: number; w: string }
   | { e: 'round_start'; rn: number }
   | { e: 'round_end'; winner: TeamId; reason: string }
-  | { e: 'planted'; x: number; y: number }
+  // x, y only to Ts and to CTs who can see the bomb; everyone gets the site
+  | { e: 'planted'; s?: BombSite; x?: number; y?: number }
   | { e: 'defused' }
   | { e: 'exploded'; x: number; y: number }
   | { e: 'swap' } // side swap (halftime / OT half)
   | { e: 'match_end'; winner: TeamId }
   | { e: 'nade_throw'; kind: string; x: number; y: number }
-  | { e: 'he_pop'; x: number; y: number }
-  | { e: 'flash_pop'; x: number; y: number }
-  | { e: 'smoke_pop'; x: number; y: number }
-  | { e: 'molotov_ignite'; x: number; y: number };
+  // h = heard, not seen: x, y are coarse (sound only, draw nothing)
+  | { e: 'he_pop'; x: number; y: number; h?: 1 }
+  | { e: 'flash_pop'; x: number; y: number; h?: 1 }
+  | { e: 'smoke_pop'; x: number; y: number; h?: 1 }
+  | { e: 'molotov_ignite'; x: number; y: number; h?: 1 };
+
+export type BombSite = 'A' | 'B';
 
 export type MatchPhase = 'waiting' | 'freeze' | 'live' | 'planted' | 'round_end' | 'match_end';
 
 export interface MatchSnap {
   ph: MatchPhase;
-  end: number; // ticks until the phase ends (bomb timer while planted)
+  end: number; // ticks until the phase ends (bomb timer while planted, rounded up to whole seconds)
   rn: number; // round number (1-based)
   st: number; // score of current T side
   sct: number; // score of current CT side
-  bomb?: [number, number, 0 | 1]; // x, y, 0 = dropped, 1 = planted
+  bomb?: [number, number, 0 | 1]; // x, y, 0 = dropped, 1 = planted (only where the recipient may know it)
+  bs?: BombSite; // site of the planted bomb, sent to everyone
+  bc?: [number, number]; // coarse spot of a planted bomb the recipient has not seen: where its beep comes from
   prog?: number; // own plant/defuse progress 0..1
   bt?: 1; // buy time: freeze or the buy window after it (the buy zone still applies)
 }

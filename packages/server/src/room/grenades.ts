@@ -21,11 +21,13 @@ import {
   stepGrenade,
   throwLoadoutGrenade,
   TICK_DT,
+  type GameEvent,
   type GrenadeKind,
   type InputMsg,
   type Occluder,
 } from '@cs2d/shared';
 import type { Room } from '../room.js';
+import { coarse } from '../visibility.js';
 import { dropBomb } from './bomb.js';
 import { dropCarriedGuns } from './items.js';
 import { broadcastRoster } from './snapshots.js';
@@ -35,6 +37,17 @@ import { equipSlot, loadoutOf, penVs, sec, WARMUP_RESPAWN_TICKS, type ActiveNade
 const SMOKE_MIN_AIR_SEC = 0.5;
 const SMOKE_MAX_AIR_SEC = 3.5;
 const FIRE_MAX_AIR_SEC = 2;
+
+/** How much of a blast a recipient must see to get its exact position. */
+const POP_VIEW_RADIUS = 40;
+type PopEvent = Extract<GameEvent, { e: 'he_pop' | 'flash_pop' | 'smoke_pop' | 'molotov_ignite' }>;
+
+/** A detonation: exact to the thrower's team and to anyone who sees it, a coarse sound to the rest. */
+function emitPop(room: Room, n: ActiveNade, ev: PopEvent, radius = POP_VIEW_RADIUS): void {
+  const heard: PopEvent = { ...ev, x: coarse(ev.x), y: coarse(ev.y), h: 1 };
+  const ownSmoke = ev.e === 'smoke_pop'; // the new cloud must not hide its own pop
+  room.emit(ev, undefined, undefined, { pos: { ...n.pos }, radius, team: n.ownerTeam, hidden: heard, ownSmoke });
+}
 
 // ── grenades: throw, flight, detonation, smoke and fire zones ───────────────
 
@@ -114,7 +127,7 @@ function detonateHe(room: Room, n: ActiveNade): void {
     room.emit({ e: 'hurt', d: hpDamage, from: n.ownerId }, victim.id);
     if (victim.hp <= 0) killByUtility(room, victim, n.ownerId, n.kind);
   }
-  room.emit({ e: 'he_pop', x: n.pos.x, y: n.pos.y });
+  emitPop(room, n, { e: 'he_pop', x: n.pos.x, y: n.pos.y });
 }
 
 function detonateFlash(room: Room, n: ActiveNade): void {
@@ -127,20 +140,20 @@ function detonateFlash(room: Room, n: ActiveNade): void {
     if (!victim) continue;
     victim.blindUntilTick = Math.max(victim.blindUntilTick, room.tick + sec(b.duration));
   }
-  room.emit({ e: 'flash_pop', x: n.pos.x, y: n.pos.y });
+  emitPop(room, n, { e: 'flash_pop', x: n.pos.x, y: n.pos.y });
 }
 
 function popSmoke(room: Room, n: ActiveNade): void {
   const id = room.nextZoneId++;
-  room.smokes.set(id, { id, pos: { ...n.pos }, startTick: room.tick, untilTick: room.tick + sec(SMOKE_DURATION) });
-  room.emit({ e: 'smoke_pop', x: n.pos.x, y: n.pos.y });
+  room.smokes.set(id, { id, pos: { ...n.pos }, ownerTeam: n.ownerTeam, startTick: room.tick, untilTick: room.tick + sec(SMOKE_DURATION) });
+  emitPop(room, n, { e: 'smoke_pop', x: n.pos.x, y: n.pos.y });
 }
 
 function igniteFire(room: Room, n: ActiveNade): void {
   const id = room.nextZoneId++;
   room.fires.set(id, { id, kind: n.kind, pos: { ...n.pos }, untilTick: room.tick + sec(MOLOTOV_DURATION), ownerId: n.ownerId, ownerTeam: n.ownerTeam });
   room.fireVersion++;
-  room.emit({ e: 'molotov_ignite', x: n.pos.x, y: n.pos.y });
+  emitPop(room, n, { e: 'molotov_ignite', x: n.pos.x, y: n.pos.y }, MOLOTOV_RADIUS);
 }
 
 export function updateGrenades(room: Room): void {

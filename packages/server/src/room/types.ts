@@ -135,6 +135,7 @@ export interface ActiveNade {
 export interface SmokeZone {
   id: number;
   pos: Vec2;
+  ownerTeam?: TeamId;
   startTick: number;
   untilTick: number;
 }
@@ -149,10 +150,22 @@ export interface FireZone {
 }
 
 /** A queued event. `to` limits it to one player; `src` marks it as revealing that player's position. */
+/** A world event with a position: recipients who cannot see it get `hidden` instead (absent: nothing). */
+export interface EventSight {
+  pos: Vec2;
+  radius: number;
+  /** This team always gets the full event (their own utility, their own bomb). */
+  team?: TeamId;
+  hidden?: GameEvent;
+  /** A smoke cloud's own event: smoke covering `pos` does not block the view of it. */
+  ownSmoke?: boolean;
+}
+
 export interface QueuedEvent {
   ev: GameEvent;
   to?: number;
   src?: number;
+  sight?: EventSight;
 }
 
 export const slotOf = (p: PlayerConn): WeaponSlot | null => {

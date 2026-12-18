@@ -195,6 +195,7 @@ export function removePlayer(room: Room, id: number) {
   room.players.delete(id);
   room.bots.delete(id);
   room.visibility.forget(id);
+  room.known.forget(id);
   broadcastRoster(room);
   return p?.team ?? null;
 }

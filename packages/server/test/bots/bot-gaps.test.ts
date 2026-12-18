@@ -77,7 +77,8 @@ describe('bot goals', () => {
   it('ignores stale bomb intel and heads for its own assigned site', () => {
     const map = corridor('bot-gaps-stale', ['A', 'B']);
     const { room, bot, human } = live(map, 'CT');
-    human.pos = tile(1, 1.5);
+    // behind the bot, off its path: met on the way to A, a lucky shot ends the round and respawns everyone
+    human.pos = tile(58, 1.5);
     bot.pos = tile(30);
     guts(room).botIntel = { site: 'B', tick: room.tick - 60 * 60 }; // a minute old
     const siteA = room.map.siteCenters.A!;

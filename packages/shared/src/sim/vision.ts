@@ -75,6 +75,41 @@ export function canSeeBody(vantages: readonly Vec2[], target: Vec2, map: Compile
   return false;
 }
 
+/**
+ * Can any vantage see some part of a disc (a smoke, a fire, a blast, the bomb)?
+ * Casts the vision fan's own ray angles (the ones `visibilityPolygon` uses)
+ * across the disc, plus one at its centre, so whatever part of it the fog
+ * would show counts. Walls and smoke block. `ignoreCovering`: smokes that
+ * cover the centre do not block, so a smoke cloud never hides itself.
+ */
+export function canSeeArea(
+  vantages: readonly Vec2[],
+  center: Vec2,
+  radius: number,
+  map: CompiledMap,
+  smokes: readonly Occluder[] = [],
+  ignoreCovering = false,
+): boolean {
+  const blockers = ignoreCovering ? smokes.filter((s) => dist(s.pos, center) > s.radius) : smokes;
+  return vantages.some((v) => discInSight(v, center, radius, map, blockers));
+}
+
+function discInSight(v: Vec2, center: Vec2, radius: number, map: CompiledMap, smokes: readonly Occluder[]): boolean {
+  const d = dist(v, center);
+  if (d <= radius) return true; // standing in it
+  if (d - radius > VISION_RANGE) return false;
+  const mid = Math.atan2(center.y - v.y, center.x - v.x);
+  const half = Math.asin(radius / d);
+  const step = (Math.PI * 2) / VISION_RAYS;
+  const angles = [mid];
+  for (let i = Math.ceil((mid - half) / step); i * step <= mid + half; i++) angles.push(i * step);
+  return angles.some((a) => {
+    const dir = fromAngle(a);
+    const entry = rayCircle(v, dir, center, radius);
+    return entry !== null && entry <= VISION_RANGE && rayDistanceDir(v, dir, map, smokes, entry) >= entry - 0.5;
+  });
+}
+
 /** Line-of-sight between two points, blocked by walls and smoke. */
 export function hasLineOfSight(
   from: Vec2,

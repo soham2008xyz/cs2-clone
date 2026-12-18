@@ -69,6 +69,10 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 - `net/prediction.ts`: `Predictor` applies each input locally with the shared `stepMovement`, then on each snapshot resets to the server position and replays inputs newer than `ack`. `net/interpolation.ts` renders remote players about `INTERP_DELAY_MS` in the past.
 - `net/api.ts` and `net/connection.ts` assume the server is on `:8090` when the page is on `:5173` (dev). Otherwise they use the page origin (prod single-server).
 - Fog of war is a visibility polygon from `shared/sim/vision.ts`, drawn client-side. Smoke zones block it. The server also filters each snapshot per recipient (`broadcastSnapshot`, `server/src/visibility.ts`), so hidden enemies never reach the client.
+  - Smoke and fire zones get the same filter.
+  - A client out of sight of a grenade pop gets only a coarse sound (`h: 1`).
+  - Until a counter-terrorist sees the planted bomb, it gets only the site letter.
+  - `Room.known` keeps what each player has seen until the round resets.
 
 ### Maps
 

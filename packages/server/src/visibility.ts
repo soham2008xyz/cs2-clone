@@ -1,5 +1,11 @@
 import { canSeeBody, type CompiledMap, type Occluder, type Vec2 } from '@cs2d/shared';
 
+/** Recipients who only hear something get its position snapped to this grid (px). */
+export const SOUND_GRID = 256;
+
+/** One coordinate snapped to the centre of its `SOUND_GRID` cell. */
+export const coarse = (v: number): number => Math.floor(v / SOUND_GRID) * SOUND_GRID + SOUND_GRID / 2;
+
 /** Keep sending an enemy this long after line of sight breaks, so interpolation never pops them at corners. */
 export const VIS_GRACE_TICKS = 12; // 200 ms
 
@@ -61,5 +67,36 @@ export class VisibilityMemory<S> {
   /** Round reset: respawns teleport everyone, so old sightings mean nothing. */
   clear(): void {
     this.last.clear();
+  }
+}
+
+/**
+ * What each viewer has seen at least once and keeps knowing (a planted bomb, a
+ * smoke or fire zone). Keys are free-form, e.g. `bomb` or `zone:12`.
+ */
+export class KnownSet {
+  private readonly known = new Map<number, Set<string>>();
+
+  has(viewerId: number, key: string): boolean {
+    return this.known.get(viewerId)?.has(key) ?? false;
+  }
+
+  add(viewerId: number, key: string): void {
+    let set = this.known.get(viewerId);
+    if (!set) {
+      set = new Set();
+      this.known.set(viewerId, set);
+    }
+    set.add(key);
+  }
+
+  /** Forget a player who left. */
+  forget(id: number): void {
+    this.known.delete(id);
+  }
+
+  /** Round reset: the bomb and every zone are gone. */
+  clear(): void {
+    this.known.clear();
   }
 }
