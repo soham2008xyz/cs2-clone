@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BTN, MAX_CHAT_LEN, MAX_NAME_LEN, parseClientMsg, validateClientMsg } from '../src/index.js';
+import { BTN, MAX_CHAT_LEN, MAX_NAME_LEN, parseClientMsg, validateClientMsg, validateServerMsg } from '../src/index.js';
 
 describe('validateClientMsg', () => {
   it('rejects non-objects and unknown types', () => {
@@ -119,5 +119,104 @@ describe('parseClientMsg', () => {
     expect(parseClientMsg('')).toBeNull();
     expect(parseClientMsg('null')).toBeNull();
     expect(parseClientMsg('{"t":"join"}')).toBeNull();
+  });
+});
+
+describe('validateServerMsg', () => {
+  const me = { ammo: 30, reserve: 90, armor: 0, money: 800, slot: 1, weapon: 'ak47', reload: 0 };
+  const snap = { t: 's', k: 8, a: 3, p: [[1, 10, 20, 0.5, 100, 1, 'ak47']] };
+
+  it('returns the message itself for valid shapes, keeping omitted fields omitted', () => {
+    const full = {
+      ...snap,
+      m: { ph: 'live', end: 10, rn: 1, st: 0, sct: 0, bomb: [1, 2, 1], prog: 0.5, bt: 1 },
+      g: [[1, 'glock', 3, 4]],
+      n: [[2, 'he', 5, 6]],
+      z: [[3, 'smoke', 1, 2, 90, 60]],
+      me: { ...me, pw: 'ak47', sw: 'glock', cd: 2, nades: ['he'], blind: 0, bomb: 1, kit: 1, helm: 1, buy: 1 },
+      ev: [{ e: 'swap' }],
+    };
+    for (const v of [
+      snap,
+      full,
+      { t: 'welcome', id: 1, map: 'dust2', tick: 0 },
+      { t: 'welcome', id: 1, map: 'dust2', tick: 0, pv: 1, rt: 'tok' },
+      { t: 'roster', players: [{ id: 1, name: 'a', team: 'T', k: 0, d: 0, bot: 1 }] },
+      { t: 'chat', from: 'a', team: null, text: 'hi' },
+      { t: 'chat', from: 'a', team: 'CT', text: 'hi' },
+      { t: 'pong', t0: 5 },
+    ]) {
+      expect(validateServerMsg(v)).toBe(v);
+    }
+  });
+
+  it('rejects non-objects and unknown types', () => {
+    for (const v of [null, undefined, 1, 'x', [], {}, { t: 'mystery' }]) expect(validateServerMsg(v)).toBeNull();
+  });
+
+  it('rejects a snapshot missing a required field', () => {
+    expect(validateServerMsg({ t: 's', a: 3, p: [] })).toBeNull();
+    expect(validateServerMsg({ t: 's', k: 8, p: [] })).toBeNull();
+    expect(validateServerMsg({ t: 's', k: 8, a: 3 })).toBeNull();
+    expect(validateServerMsg({ ...snap, k: '8' })).toBeNull();
+  });
+
+  it('rejects a collection that is not an array', () => {
+    for (const key of ['p', 'g', 'n', 'z', 'ev']) {
+      expect(validateServerMsg({ ...snap, [key]: {} })).toBeNull();
+      expect(validateServerMsg({ ...snap, [key]: null })).toBeNull();
+    }
+  });
+
+  it('checks player tuple fields: numbers, then a weapon id string', () => {
+    expect(validateServerMsg({ ...snap, p: [[1, '10', 20, 0, 100, 1, 'ak47']] })).toBeNull();
+    expect(validateServerMsg({ ...snap, p: [[1, 10, 20, 0, 100, 1, { toString: null }]] })).toBeNull();
+    expect(validateServerMsg({ ...snap, p: [[1, 10, 20]] })).toBeNull();
+    expect(validateServerMsg({ ...snap, p: [null] })).toBeNull();
+  });
+
+  it('checks ground item, grenade and zone tuples', () => {
+    expect(validateServerMsg({ ...snap, g: [[1, 5, 3, 4]] })).toBeNull();
+    expect(validateServerMsg({ ...snap, g: [[1, 'glock', 'x', 4]] })).toBeNull();
+    expect(validateServerMsg({ ...snap, n: [[2, 'he', 5]] })).toBeNull();
+    expect(validateServerMsg({ ...snap, z: [[3, 'smoke', 1, 2, 90]] })).toBeNull();
+    expect(validateServerMsg({ ...snap, z: [[3, 'smoke', 1, 2, 90, '60']] })).toBeNull();
+  });
+
+  it('checks the private self state, including weapon ids', () => {
+    expect(validateServerMsg({ ...snap, me: { ...me, pw: { toString: null } } })).toBeNull();
+    expect(validateServerMsg({ ...snap, me: { ...me, sw: 5 } })).toBeNull();
+    expect(validateServerMsg({ ...snap, me: { ...me, weapon: null } })).toBeNull();
+    expect(validateServerMsg({ ...snap, me: { ...me, money: '800' } })).toBeNull();
+    expect(validateServerMsg({ ...snap, me: { ...me, nades: 'he' } })).toBeNull();
+    expect(validateServerMsg({ ...snap, me: { ...me, nades: [1] } })).toBeNull();
+    expect(validateServerMsg({ ...snap, me: { ...me, cd: 'x' } })).toBeNull();
+    expect(validateServerMsg({ ...snap, me: [] })).toBeNull();
+  });
+
+  it('checks the match state', () => {
+    const m = { ph: 'live', end: 10, rn: 1, st: 0, sct: 0 };
+    expect(validateServerMsg({ ...snap, m: { ...m, ph: 3 } })).toBeNull();
+    expect(validateServerMsg({ ...snap, m: { ...m, end: '10' } })).toBeNull();
+    expect(validateServerMsg({ ...snap, m: { ...m, bomb: [1, 2] } })).toBeNull();
+    expect(validateServerMsg({ ...snap, m: { ...m, prog: 'half' } })).toBeNull();
+    expect(validateServerMsg({ ...snap, m: 'live' })).toBeNull();
+  });
+
+  it('checks that each event is an object with a string kind', () => {
+    expect(validateServerMsg({ ...snap, ev: [null] })).toBeNull();
+    expect(validateServerMsg({ ...snap, ev: [{ e: 5 }] })).toBeNull();
+  });
+
+  it('checks the other message types', () => {
+    expect(validateServerMsg({ t: 'welcome', id: '1', map: 'dust2', tick: 0 })).toBeNull();
+    expect(validateServerMsg({ t: 'welcome', id: 1, map: 2, tick: 0 })).toBeNull();
+    expect(validateServerMsg({ t: 'welcome', id: 1, map: 'dust2', tick: 0, rt: 5 })).toBeNull();
+    expect(validateServerMsg({ t: 'roster', players: {} })).toBeNull();
+    expect(validateServerMsg({ t: 'roster', players: [{ id: 1, name: 'a', team: 'X', k: 0, d: 0 }] })).toBeNull();
+    expect(validateServerMsg({ t: 'roster', players: [{ id: 1, name: 5, team: 'T', k: 0, d: 0 }] })).toBeNull();
+    expect(validateServerMsg({ t: 'chat', from: 'a', team: 'X', text: 'hi' })).toBeNull();
+    expect(validateServerMsg({ t: 'chat', from: 'a', team: null, text: {} })).toBeNull();
+    expect(validateServerMsg({ t: 'pong', t0: '5' })).toBeNull();
   });
 });
