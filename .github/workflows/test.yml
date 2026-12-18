@@ -9,17 +9,21 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its older run; runs on main always finish (Render waits on them).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
-
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history for SonarCloud blame / new-code detection
+          persist-credentials: false
 
       - name: Use Node.js from .nvmrc
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -38,6 +42,7 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # Bot matches run on every registered map (see scripts/integration-bots.mjs)
       - name: Run integration tests
         run: npm run test:integration
 
@@ -45,19 +50,33 @@ jobs:
       - name: Build client
         run: npm run build -w @cs2d/client
 
+      # Starts the server against the fresh build: index.html and its bundle must be served
+      - name: Smoke test built client
+        run: npm run test:smoke
+
       - name: Test and build landing page
         run: npm run test:site && npm run build:site
 
+      # The token lives only in this step and the scan step, never in steps that run
+      # dependency or build code. It is unset on PRs from forks, which skip the scan.
+      - name: Check for SonarCloud token
+        id: sonar
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then echo "enabled=true"; else echo "enabled=false"; fi >> "$GITHUB_OUTPUT"
+
       # Scanner plugins and analyzers; skipped with the scan when there is no token
       - name: Cache SonarCloud packages
-        if: env.SONAR_TOKEN != ''
+        if: steps.sonar.outputs.enabled == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
 
-      # Skipped when SONAR_TOKEN is unavailable (e.g. PRs from forks)
       - name: SonarCloud scan
-        if: env.SONAR_TOKEN != ''
+        if: steps.sonar.outputs.enabled == 'true'
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

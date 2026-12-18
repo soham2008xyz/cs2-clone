@@ -1,12 +1,10 @@
 // End-to-end round-flow test against the real server on the test arena with
 // fast timings. Plays three rounds: elimination win, plant→defuse, plant→boom.
 //   node scripts/integration-round.mjs
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { spawnServer } from './lib/spawn-server.mjs';
 
-const PORT = 8091;
-const TSX_CLI = fileURLToPath(new URL('../node_modules/tsx/dist/cli.mjs', import.meta.url));
+let PORT; // picked by the OS; set once the server is up
 const BTN = { UP: 1, DOWN: 2, LEFT: 4, RIGHT: 8, ATTACK: 32, USE: 128 };
 
 /** Collapse CR/LF so values from the server can't forge extra log lines. */
@@ -154,31 +152,10 @@ const syncRoundEnd = (c, timeoutMs = 20000) =>
   }, timeoutMs);
 
 async function main() {
-  // run tsx's CLI with this same node binary (not via npx or PATH): no wrapper
-  // cold-start, and kill() reaches the node process that actually holds the port
-  server = spawn(process.execPath, [TSX_CLI, 'packages/server/src/index.ts'], {
-    env: { ...process.env, PORT: String(PORT), CS2D_FAST: '1' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const srvTail = [];
-  const logSrv = (tag) => (d) => {
-    srvTail.push(String(d));
-    if (srvTail.length > 40) srvTail.shift();
-    if (tag === 'srv-err' || process.env.VERBOSE) process.stdout.write(`[${tag}] ${d}`);
-  };
-  server.stdout.on('data', logSrv('srv'));
-  server.stderr.on('data', logSrv('srv-err'));
-  let serverExit = null;
-  server.on('exit', (code, signal) => (serverExit = { code, signal }));
-  // cold tsx compile on a loaded machine can take well over 15s
-  await waitFor('server up', () => {
-    if (serverExit) {
-      throw new Error(
-        `server exited before ready (code ${serverExit.code}, signal ${serverExit.signal})\n${srvTail.join('')}`,
-      );
-    }
-    return fetch(`http://localhost:${PORT}`).then(() => true).catch(() => false);
-  }, 60000);
+  const srv = await spawnServer({ env: { CS2D_FAST: '1' } });
+  server = srv.proc;
+  PORT = srv.port;
+  ok(`server up on :${PORT}`);
   await sleep(200);
 
   const createRes = await fetch(`http://localhost:${PORT}/rooms`, {
@@ -186,6 +163,7 @@ async function main() {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ map: 'testarena', backfillBots: false }),
   });
+  if (!createRes.ok) return fail(`POST /rooms returned ${createRes.status}`);
   const { code: roomCode } = await createRes.json();
   ok(`created room ${roomCode} (testarena)`);
 

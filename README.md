@@ -154,7 +154,8 @@ kevlar) makes that armor absorb 15% more, and CTs can buy a **Defuse Kit**
 ```bash
 npm test                    # shared, server and client unit tests
 npm run typecheck           # tsc over src and tests in all packages
-npm run test:integration    # round, bot-vs-bot and malformed-input e2e tests (each spawns a server)
+npm run test:integration    # round, bot-vs-bot (every map) and malformed-input e2e tests
+npm run test:smoke          # after npm run build: server serves the built client
 npm run test:site           # landing page build
 ```
 
