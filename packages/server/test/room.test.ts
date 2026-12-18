@@ -440,6 +440,46 @@ describe('gameplay features', () => {
     expect(guts(room).groundItems.size).toBe(1);
   });
 
+  it('picking up a gun mid-reload cancels the reload instead of filling the new gun (#137)', () => {
+    const { room, send } = liveRoom();
+    const b = room.addPlayer(null, 'B', 'T');
+    room.addPlayer(null, 'CT1', 'CT');
+    stepUntil(room, () => room.phase === 'live');
+
+    b.secondary = { id: 'glock', ammo: 1, reserve: 120 };
+    b.activeSlot = 2;
+    send(b.id, BTN.RELOAD);
+    step(room, 1);
+    expect(b.reloadEndTick).toBeGreaterThan(0);
+    const pistolReloadEnd = b.reloadEndTick;
+
+    step(room, 100);
+    guts(room).groundItems.set(500, { weaponId: 'ak47', pos: { ...b.pos }, ammo: 0, reserve: 60, blockedFor: 0 });
+    step(room, 1);
+    expect(b.activeSlot).toBe(1);
+    expect(b.reloadEndTick).toBe(0);
+    expect(b.nextShotTick).toBeGreaterThan(room.tick); // draw delay applies, as with a manual switch
+
+    stepUntil(room, () => room.tick > pistolReloadEnd + 5);
+    expect(b.primary).toEqual({ id: 'ak47', ammo: 0, reserve: 60 });
+    expect(b.secondary?.ammo).toBe(1);
+  });
+
+  it('picking up a pistol while holding a rifle keeps the rifle out (#137)', () => {
+    const { room } = liveRoom();
+    const b = room.addPlayer(null, 'B', 'T');
+    room.addPlayer(null, 'CT1', 'CT');
+    stepUntil(room, () => room.phase === 'live');
+
+    b.primary = { id: 'ak47', ammo: 30, reserve: 90 };
+    b.secondary = null;
+    b.activeSlot = 1;
+    guts(room).groundItems.set(500, { weaponId: 'usp', pos: { ...b.pos }, ammo: 12, reserve: 24, blockedFor: 0 });
+    step(room, 1);
+    expect((b as PlayerConn).secondary?.id).toBe('usp'); // cast undoes the narrowing from the null assignment above
+    expect(b.activeSlot).toBe(1);
+  });
+
   it('the dropper does not auto-regrab their own drop until they step away', () => {
     const { room, send } = liveRoom();
     const a = room.addPlayer(null, 'A', 'T');

@@ -1,6 +1,6 @@
 import { dist, getWeapon, PICKUP_RADIUS } from '@cs2d/shared';
 import type { Room } from '../room.js';
-import { fallbackSlot, slotOf, type PlayerConn, type WeaponSlot } from './types.js';
+import { equipSlot, fallbackSlot, slotOf, type PlayerConn, type WeaponSlot } from './types.js';
 
 // ── ground items: drops and pickups ─────────────────────────────────────────
 
@@ -24,11 +24,11 @@ export function tryPickup(room: Room, p: PlayerConn, manual: boolean): void {
     if (w.cls === 'pistol') {
       if (p.secondary) continue;
       p.secondary = slot;
-      p.activeSlot = 2;
+      if (!p.primary) equipSlot(p, 2, room.tick); // never pull a rifle holder onto a pistol
     } else {
       if (p.primary) continue;
       p.primary = slot;
-      p.activeSlot = 1;
+      equipSlot(p, 1, room.tick);
     }
     room.groundItems.delete(itemId);
     return;
@@ -42,8 +42,7 @@ export function dropActiveWeapon(room: Room, p: PlayerConn): void {
   dropWeapon(room, p, slot);
   if (p.activeSlot === 1) p.primary = null;
   else p.secondary = null;
-  p.activeSlot = fallbackSlot(p);
-  p.reloadEndTick = 0;
+  equipSlot(p, fallbackSlot(p), room.tick);
 }
 
 /** Death drop: both carried guns fall where the victim died. */
