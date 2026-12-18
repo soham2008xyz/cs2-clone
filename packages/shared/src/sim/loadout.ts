@@ -1,6 +1,6 @@
 import { DRAW_TIME, GRENADE_THROW_COOLDOWN, TICK_RATE } from '../constants.js';
 import type { SelfState } from '../net/protocol.js';
-import { getWeapon, WEAPONS } from './weapons.data.js';
+import { getWeapon, WEAPONS, type WeaponDef } from './weapons.data.js';
 
 /** Ticks after any slot change before the new weapon can fire or throw. */
 export const DRAW_DELAY_TICKS = Math.round(DRAW_TIME * TICK_RATE);
@@ -62,6 +62,22 @@ export function throwLoadoutGrenade(l: Loadout): Loadout {
   if (l.slot !== 4 || l.nades <= 0 || (l.cd ?? 0) > 0) return l;
   const thrown = { ...l, nades: l.nades - 1, cd: THROW_COOLDOWN_TICKS };
   return thrown.nades > 0 ? thrown : equip(thrown, fallbackLoadoutSlot(thrown));
+}
+
+/** Ticks between shots or swings (the server's `tryFire`). */
+export const fireIntervalTicks = (w: WeaponDef): number => Math.max(1, Math.round(TICK_RATE / (w.rpm / 60)));
+
+/**
+ * The loadout after a fresh attack press with the knife out: the swing
+ * interval starts unless the cooldown still runs. A slot switch keeps the
+ * longer of it and the draw delay, so a throw right after a swing waits.
+ * Gun shots are left alone: the client doesn't predict ammo or reloads, so it
+ * can't tell which presses the server ignores, and no gun's delay outlasts the
+ * draw delay a switch starts anyway (a weapons test checks that).
+ */
+export function fireLoadoutWeapon(l: Loadout): Loadout {
+  if (l.slot !== 3 || (l.cd ?? 0) > 0) return l;
+  return { ...l, cd: fireIntervalTicks(getWeapon('knife')) };
 }
 
 /** One tick passes: the cooldown runs down. */

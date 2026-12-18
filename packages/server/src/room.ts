@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { SendBackpressure, type SendBufferLimits } from './wsGuards.js';
 import {
@@ -64,6 +65,18 @@ const MAX_QUEUED_INPUTS = 16;
 const MOVE_EPSILON = 0.01;
 
 /**
+ * A second seed from the first (murmur3 finalizer). mulberry32 steps its state by a
+ * fixed constant, so seeds a small multiple of that apart would share a sequence;
+ * hashing keeps the spread stream apart from the event stream.
+ */
+function deriveSeed(seed: number): number {
+  let h = (seed ^ 0x9e3779b9) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
  * One match. Room owns the state and the tick (`step` and the phase machine below);
  * each area's rules live in `room/*.ts` and work on this state.
  */
@@ -98,7 +111,10 @@ export class Room {
 
   nextId = 1;
   private readonly loop: FixedStepLoop;
-  readonly rng = mulberry32(0xc0ffee);
+  /** Game-event draws: bomb carrier, warmup respawn points. */
+  readonly rng: () => number;
+  /** Bullet spread only, so game events do not shift the spread sequence. */
+  readonly spreadRng: () => number;
   readonly lagComp = new LagCompensator();
   events: QueuedEvent[] = [];
   readonly visibility = new VisibilityMemory<PlayerSnap>();
@@ -131,7 +147,11 @@ export class Room {
     clock: TickClock = systemClock,
     sendLimits: SendBufferLimits = NO_SEND_LIMITS,
     afkRounds = 0,
+    /** Fixes both random streams (tests). Omitted: a fresh random seed per room. */
+    seed: number = randomInt(2 ** 32),
   ) {
+    this.rng = mulberry32(seed);
+    this.spreadRng = mulberry32(deriveSeed(seed));
     this.map = getMap(mapName);
     this.times = { ...DEFAULT_TIMINGS, ...timings };
     this.backpressure = new SendBackpressure(sendLimits);
