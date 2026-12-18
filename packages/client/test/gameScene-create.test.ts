@@ -112,6 +112,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('GameScene.create — setup', () => {
@@ -256,8 +257,7 @@ describe('GameScene.create — connection lifecycle', () => {
   it('ends the session with a hint when the server cannot be reached', async () => {
     s.create();
     connectDeferred.reject(new Error('nope'));
-    await vi.waitFor(() => expect(s.time.delayedCall).toHaveBeenCalled());
-    expect(s.statusText.text).toMatch(/cannot reach server/);
+    await vi.waitFor(() => expect(s.statusText.text).toMatch(/cannot reach server/));
     expect(s.conn.send).not.toHaveBeenCalled();
   });
 
@@ -474,10 +474,17 @@ describe('GameScene.create — snapshots', () => {
 });
 
 describe('GameScene — reconnect on a dropped connection', () => {
-  const lastDelayed = (): [number, () => void] => (s.time.delayedCall as Mock).mock.calls.at(-1) as [number, () => void];
+  // wall-clock timers: a hidden tab never runs the scene clock
+  let timeouts: Mock;
+  const lastDelayed = (): [number, () => void] => {
+    const [cb, delay] = timeouts.mock.calls.at(-1) as [() => void, number];
+    return [delay, cb];
+  };
   let joinField: { value: string };
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    timeouts = vi.spyOn(globalThis, 'setTimeout') as unknown as Mock;
     joinField = { value: '' };
     vi.stubGlobal('document', { getElementById: (id: string) => (id === 'menu-join-code' ? joinField : null) });
   });
@@ -519,9 +526,10 @@ describe('GameScene — reconnect on a dropped connection', () => {
     await joined();
     s.conn.onClose(code, 'nope');
     expect(s.statusText.text).not.toMatch(/Reconnecting/);
-    const [delay, done] = lastDelayed();
-    expect(delay).toBe(3000);
-    done();
+    expect(lastDelayed()[0]).toBe(3000); // the session-end timer, not a retry
+    vi.advanceTimersByTime(2999);
+    expect(s.game.events.emitted.some((e) => e.event === 'session:end')).toBe(false);
+    vi.advanceTimersByTime(1);
     expect(s.game.events.emitted.some((e) => e.event === 'session:end')).toBe(true);
     expect(s.conn.connect).toHaveBeenCalledTimes(1);
     expect(joinField.value).toBe('');
@@ -535,9 +543,9 @@ describe('GameScene — reconnect on a dropped connection', () => {
     for (let i = 0; i < 3; i++) {
       const [delay, retry] = lastDelayed();
       delays.push(delay);
-      const before = (s.time.delayedCall as Mock).mock.calls.length;
+      const before = timeouts.mock.calls.length;
       retry();
-      await vi.waitFor(() => expect((s.time.delayedCall as Mock).mock.calls).toHaveLength(before + 1));
+      await vi.waitFor(() => expect(timeouts.mock.calls).toHaveLength(before + 1));
     }
     expect(delays[1]).toBeGreaterThan(delays[0]);
     expect(delays[2]).toBeGreaterThan(delays[1]);
@@ -546,17 +554,16 @@ describe('GameScene — reconnect on a dropped connection', () => {
     expect(joinField.value).toBe('ABCD');
     const [delay, done] = lastDelayed();
     expect(delay).toBe(3000);
+    expect(s.game.events.emitted.some((e) => e.event === 'session:end')).toBe(false);
     done();
     expect(s.game.events.emitted.find((e) => e.event === 'session:end')?.args).toEqual(['disconnected from server']);
   });
 
   it('a drop while a retry is already pending replaces it instead of adding a second timer', async () => {
     await joined();
-    const timer = { remove: vi.fn() };
-    (s.time.delayedCall as Mock).mockReturnValueOnce(timer);
     s.conn.onClose(1006, '');
     s.conn.onClose(1006, '');
-    expect(timer.remove).toHaveBeenCalledWith(false);
+    expect(vi.getTimerCount()).toBe(1);
   });
 
   it('a successful rejoin restores the full retry budget', async () => {
@@ -577,8 +584,7 @@ describe('GameScene — reconnect on a dropped connection', () => {
     const { ConnectTimeoutError } = await import('../src/net/connection.js');
     s.create();
     connectDeferred.reject(new ConnectTimeoutError('ws://h?room=ABCD'));
-    await vi.waitFor(() => expect(s.time.delayedCall).toHaveBeenCalled());
-    expect(s.statusText.text).toMatch(/did not answer/);
+    await vi.waitFor(() => expect(s.statusText.text).toMatch(/did not answer/));
   });
 });
 
@@ -602,11 +608,13 @@ describe('GameScene — pause panel and leaving', () => {
     s.create();
     connectDeferred.resolve();
     await vi.waitFor(() => expect(s.conn.send).toHaveBeenCalled());
-    const timer = { remove: vi.fn() };
-    (s.time.delayedCall as Mock).mockReturnValueOnce(timer);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     s.conn.onClose(1006, '');
+    expect(vi.getTimerCount()).toBe(1);
     handlers().onLeave();
-    expect(timer.remove).toHaveBeenCalledWith(false);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.runAllTimers();
+    expect(s.conn.connect).toHaveBeenCalledTimes(1);
     expect(s.game.events.emitted.filter((e) => e.event === 'session:end')).toHaveLength(1);
   });
 
