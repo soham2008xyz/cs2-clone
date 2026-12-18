@@ -124,6 +124,7 @@ export interface MatchSnap {
   sct: number; // score of current CT side
   bomb?: [number, number, 0 | 1]; // x, y, 0 = dropped, 1 = planted (only where the recipient may know it)
   bs?: BombSite; // site of the planted bomb, sent to everyone
+  bc?: [number, number]; // coarse spot of a planted bomb the recipient has not seen: where its beep comes from
   prog?: number; // own plant/defuse progress 0..1
   bt?: 1; // buy time: freeze or the buy window after it (the buy zone still applies)
 }

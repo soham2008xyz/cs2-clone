@@ -75,25 +75,39 @@ export function canSeeBody(vantages: readonly Vec2[], target: Vec2, map: Compile
   return false;
 }
 
-const AREA_SAMPLES = 8;
-
 /**
- * Can any vantage see some part of a disc (a smoke, a fire, a blast)? Tests the
- * center and points around the rim. Smokes that cover the center are ignored,
- * so a smoke never hides itself; other smokes and walls still block.
+ * Can any vantage see some part of a disc (a smoke, a fire, a blast, the bomb)?
+ * Casts the vision fan's own ray angles (the ones `visibilityPolygon` uses)
+ * across the disc, plus one at its centre, so whatever part of it the fog
+ * would show counts. Walls and smoke block. `ignoreCovering`: smokes that
+ * cover the centre do not block, so a smoke cloud never hides itself.
  */
-export function canSeeArea(vantages: readonly Vec2[], center: Vec2, radius: number, map: CompiledMap, smokes: readonly Occluder[] = []): boolean {
-  const others = smokes.filter((s) => dist(s.pos, center) > s.radius);
-  const rim: Vec2[] = [center];
-  for (let i = 0; i < AREA_SAMPLES; i++) {
-    const a = (i / AREA_SAMPLES) * Math.PI * 2;
-    rim.push({ x: center.x + Math.cos(a) * radius, y: center.y + Math.sin(a) * radius });
-  }
-  for (const v of vantages) {
-    if (dist(v, center) <= radius) return true; // standing in it
-    if (rim.some((p) => !map.isSolidAt(p.x, p.y) && hasLineOfSight(v, p, map, others, SEE_RANGE))) return true;
-  }
-  return false;
+export function canSeeArea(
+  vantages: readonly Vec2[],
+  center: Vec2,
+  radius: number,
+  map: CompiledMap,
+  smokes: readonly Occluder[] = [],
+  ignoreCovering = false,
+): boolean {
+  const blockers = ignoreCovering ? smokes.filter((s) => dist(s.pos, center) > s.radius) : smokes;
+  return vantages.some((v) => discInSight(v, center, radius, map, blockers));
+}
+
+function discInSight(v: Vec2, center: Vec2, radius: number, map: CompiledMap, smokes: readonly Occluder[]): boolean {
+  const d = dist(v, center);
+  if (d <= radius) return true; // standing in it
+  if (d - radius > VISION_RANGE) return false;
+  const mid = Math.atan2(center.y - v.y, center.x - v.x);
+  const half = Math.asin(radius / d);
+  const step = (Math.PI * 2) / VISION_RAYS;
+  const angles = [mid];
+  for (let i = Math.ceil((mid - half) / step); i * step <= mid + half; i++) angles.push(i * step);
+  return angles.some((a) => {
+    const dir = fromAngle(a);
+    const entry = rayCircle(v, dir, center, radius);
+    return entry !== null && entry <= VISION_RANGE && rayDistanceDir(v, dir, map, smokes, entry) >= entry - 0.5;
+  });
 }
 
 /** Line-of-sight between two points, blocked by walls and smoke. */

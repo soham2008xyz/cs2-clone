@@ -21,7 +21,7 @@ import {
   type ZoneSnap,
 } from '@cs2d/shared';
 import type { Room } from '../room.js';
-import type { Sighting } from '../visibility.js';
+import { coarse, type Sighting } from '../visibility.js';
 import { actionDurationTicks } from './bomb.js';
 import { buyingAllowed, buyTimeOpen } from './buy.js';
 import { smokeRadius } from './grenades.js';
@@ -73,6 +73,7 @@ function matchSnap(room: Room, p: PlayerConn, bombVisible: boolean): MatchSnap {
     const site = room.map.siteAt(room.bomb.pos.x, room.bomb.pos.y);
     if (site) m.bs = site;
     if (bombVisible) m.bomb = [room.bomb.pos.x, room.bomb.pos.y, 1];
+    else m.bc = [coarse(room.bomb.pos.x), coarse(room.bomb.pos.y)]; // the beep still carries, from a rough spot
   }
   if (p.actionStartTick > 0) {
     m.prog = Math.min(1, (room.tick - p.actionStartTick) / actionDurationTicks(room, p));
@@ -145,7 +146,7 @@ function visibleZonesFor(room: Room, p: PlayerConn, vantages: Vec2[], zones: Zon
     const key = `zone:${z.snap[0]}`;
     if (z.team === p.team || room.known.has(p.id, key)) {
       out.push(z.snap);
-    } else if (canSeeArea(vantages, z.pos, z.radius, room.map, smokes)) {
+    } else if (canSeeArea(vantages, z.pos, z.radius, room.map, smokes, z.snap[1] === 'smoke')) {
       room.known.add(p.id, key);
       out.push(z.snap);
     }
@@ -230,7 +231,7 @@ function fromHiddenEnemy(room: Room, p: PlayerConn, e: QueuedEvent, seen: Map<nu
 /** Push the event itself, or for a positional world event out of the recipient's view, its hidden form (if any). */
 function pushSighted(ev: GameEvent[], room: Room, p: PlayerConn, e: QueuedEvent, vantages: Vec2[], smokes: Occluder[]): void {
   const sight = e.sight;
-  if (!sight || sight.team === p.team || canSeeArea(vantages, sight.pos, sight.radius, room.map, smokes)) ev.push(e.ev);
+  if (!sight || sight.team === p.team || canSeeArea(vantages, sight.pos, sight.radius, room.map, smokes, sight.ownSmoke)) ev.push(e.ev);
   else if (sight.hidden) ev.push(sight.hidden);
 }
 

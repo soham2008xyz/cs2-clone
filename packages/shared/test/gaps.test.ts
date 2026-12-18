@@ -7,7 +7,7 @@ import type { MapDef } from '../src/map/types.js';
 import { angleDiff } from '../src/math.js';
 import { isOvertimeStart } from '../src/sim/match.js';
 import { stepMovement } from '../src/sim/movement.js';
-import { canSeeArea, canSeeBody, hasLineOfSight, SEE_RANGE } from '../src/sim/vision.js';
+import { canSeeArea, canSeeBody, hasLineOfSight, SEE_RANGE, visibilityPolygon } from '../src/sim/vision.js';
 
 const px = (tile: number): number => (tile + 0.5) * TILE_SIZE;
 
@@ -78,12 +78,28 @@ describe('canSeeArea', () => {
     expect(canSeeArea([vantage], center, 40, map)).toBe(true);
   });
 
-  it('a smoke never hides itself, but another smoke in front does', () => {
+  it('a smoke never hides itself (ignoreCovering), but another smoke in front does', () => {
     const own = { pos: { x: px(3), y: px(2) }, radius: 40 };
-    expect(canSeeArea([{ x: px(1), y: px(2) }], own.pos, own.radius, map, [own])).toBe(true);
+    expect(canSeeArea([{ x: px(1), y: px(2) }], own.pos, own.radius, map, [own], true)).toBe(true);
     const far = { x: px(10), y: px(2) };
     const wall = { pos: { x: px(8), y: px(2) }, radius: 60 };
     expect(canSeeArea([{ x: px(6), y: px(2) }], far, 16, map, [wall])).toBe(false);
+  });
+
+  it('without ignoreCovering, a smoke over a small target hides it', () => {
+    const smoke = { pos: { x: px(3), y: px(2) }, radius: 40 };
+    expect(canSeeArea([{ x: px(1), y: px(2) }], smoke.pos, 16, map, [smoke])).toBe(false);
+  });
+
+  it('counts any sliver the vision fan would clip against (Dust2 corner case)', () => {
+    const d2 = getMap('dust2');
+    const viewer = { x: 2192, y: 304 };
+    const smoke = { pos: { x: 1552, y: 688 }, radius: 90 };
+    const bare = visibilityPolygon(viewer, d2);
+    const smoked = visibilityPolygon(viewer, d2, [smoke]);
+    const clipped = bare.some((p, i) => Math.hypot(p.x - smoked[i]!.x, p.y - smoked[i]!.y) > 1);
+    expect(canSeeArea([viewer], smoke.pos, smoke.radius, d2, [smoke], true)).toBe(clipped);
+    expect(clipped).toBe(true);
   });
 
   it('sees a disc the vantage stands in', () => {

@@ -1,5 +1,11 @@
 import { canSeeBody, type CompiledMap, type Occluder, type Vec2 } from '@cs2d/shared';
 
+/** Recipients who only hear something get its position snapped to this grid (px). */
+export const SOUND_GRID = 256;
+
+/** One coordinate snapped to the centre of its `SOUND_GRID` cell. */
+export const coarse = (v: number): number => Math.floor(v / SOUND_GRID) * SOUND_GRID + SOUND_GRID / 2;
+
 /** Keep sending an enemy this long after line of sight breaks, so interpolation never pops them at corners. */
 export const VIS_GRACE_TICKS = 12; // 200 ms
 

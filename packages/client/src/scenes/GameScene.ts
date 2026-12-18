@@ -809,6 +809,8 @@ export class GameScene extends Phaser.Scene {
   private renderBomb(): void {
     if (!this.match?.bomb) {
       this.bombSprite.setVisible(false);
+      // a planted bomb not yet seen: no sprite, but its beep still comes from a rough spot
+      if (this.match?.bc && this.match.ph === 'planted') this.beepBomb(this.match.bc[0], this.match.bc[1]);
       return;
     }
     const [bx, by, planted] = this.match.bomb;
@@ -821,13 +823,15 @@ export class GameScene extends Phaser.Scene {
     }
     const blink = Math.floor(this.time.now / 350) % 2 === 0;
     this.bombSprite.setTint(blink ? 0xff4444 : 0xffffff);
-    // beep accelerates as the timer runs down: ~1s apart -> ~0.15s
-    const secsLeft = (this.match.end ?? 0) / TICK_RATE;
-    const interval = 150 + 850 * Math.min(1, Math.max(0, secsLeft / 40));
-    if (this.time.now >= this.nextBeepAt) {
-      sfx('bomb_beep', { x: bx, y: by }, this.listener);
-      this.nextBeepAt = this.time.now + interval;
-    }
+    this.beepBomb(bx, by);
+  }
+
+  /** The planted bomb's beep, accelerating as the timer runs down: ~1s apart -> ~0.15s. */
+  private beepBomb(x: number, y: number): void {
+    if (this.time.now < this.nextBeepAt) return;
+    const secsLeft = (this.match?.end ?? 0) / TICK_RATE;
+    sfx('bomb_beep', { x, y }, this.listener);
+    this.nextBeepAt = this.time.now + 150 + 850 * Math.min(1, Math.max(0, secsLeft / 40));
   }
 
   private syncGroundItems(): void {

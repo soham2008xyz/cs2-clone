@@ -157,6 +157,8 @@ export interface EventSight {
   /** This team always gets the full event (their own utility, their own bomb). */
   team?: TeamId;
   hidden?: GameEvent;
+  /** A smoke cloud's own event: smoke covering `pos` does not block the view of it. */
+  ownSmoke?: boolean;
 }
 
 export interface QueuedEvent {

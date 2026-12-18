@@ -27,6 +27,7 @@ import {
   type Occluder,
 } from '@cs2d/shared';
 import type { Room } from '../room.js';
+import { coarse } from '../visibility.js';
 import { dropBomb } from './bomb.js';
 import { dropCarriedGuns } from './items.js';
 import { broadcastRoster } from './snapshots.js';
@@ -39,17 +40,13 @@ const FIRE_MAX_AIR_SEC = 2;
 
 /** How much of a blast a recipient must see to get its exact position. */
 const POP_VIEW_RADIUS = 40;
-/** Recipients who only hear a pop get its position snapped to this grid (px). */
-export const SOUND_GRID = 256;
-
-const coarse = (v: number): number => Math.floor(v / SOUND_GRID) * SOUND_GRID + SOUND_GRID / 2;
-
 type PopEvent = Extract<GameEvent, { e: 'he_pop' | 'flash_pop' | 'smoke_pop' | 'molotov_ignite' }>;
 
 /** A detonation: exact to the thrower's team and to anyone who sees it, a coarse sound to the rest. */
 function emitPop(room: Room, n: ActiveNade, ev: PopEvent, radius = POP_VIEW_RADIUS): void {
   const heard: PopEvent = { ...ev, x: coarse(ev.x), y: coarse(ev.y), h: 1 };
-  room.emit(ev, undefined, undefined, { pos: { ...n.pos }, radius, team: n.ownerTeam, hidden: heard });
+  const ownSmoke = ev.e === 'smoke_pop'; // the new cloud must not hide its own pop
+  room.emit(ev, undefined, undefined, { pos: { ...n.pos }, radius, team: n.ownerTeam, hidden: heard, ownSmoke });
 }
 
 // ── grenades: throw, flight, detonation, smoke and fire zones ───────────────

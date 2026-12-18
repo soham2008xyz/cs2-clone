@@ -333,10 +333,34 @@ describe('utility and bomb under fog of war', () => {
     expect(t.bomb?.[2]).toBe(1);
     expect(t.bs).toBe('A');
 
+    expect(ct.bc).toBeDefined(); // the beep's rough spot, not the bomb's
+    expect(ct.bc).not.toEqual([site.x, site.y]);
+    expect(Math.abs(ct.bc![0] - site.x)).toBeLessThanOrEqual(128);
+    expect(t.bc).toBeUndefined();
+
     s.ct1.pos = { ...site }; // walks onto it
     step(s.room, 4);
     expect(last(s.rec.ct1).m?.bomb?.[2]).toBe(1);
+    expect(last(s.rec.ct1).m?.bc).toBeUndefined();
     s.ct1.pos = { ...ctHidden }; // and away again: still known
+    step(s.room, 4);
+    expect(last(s.rec.ct1).m?.bomb?.[2]).toBe(1);
+  });
+
+  it('a smoke over the planted bomb hides it from a CT in open sight', () => {
+    const s = setup();
+    const site = sitePoint();
+    place(s, { t2: site, ct1: walledOffPoint(site) });
+    plant(s, site);
+    const g = guts(s.room);
+    g.smokes.set(1, { id: 1, pos: { ...site }, ownerTeam: 'T', startTick: g.tick - 10_000, untilTick: g.tick + 10_000 });
+    const open = openPoint(site);
+    s.ct1.pos = { x: site.x + (open.x - site.x) * 1.6, y: site.y + (open.y - site.y) * 1.6 }; // outside the cloud
+    if (!solidFree(s.ct1.pos) || !hasLineOfSight(s.ct1.pos, site, map)) return; // no clear lane here
+    step(s.room, 4);
+    expect(last(s.rec.ct1).m?.bomb).toBeUndefined();
+    expect((last(s.rec.ct1).z ?? []).map((z) => z[0])).toEqual([1]); // the cloud itself is in sight
+    g.smokes.clear();
     step(s.room, 4);
     expect(last(s.rec.ct1).m?.bomb?.[2]).toBe(1);
   });
