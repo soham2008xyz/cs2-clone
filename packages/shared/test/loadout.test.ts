@@ -42,6 +42,12 @@ describe('loadoutMobility — unknown weapon', () => {
   it('does not mistake an inherited property name for a weapon', () => {
     expect(loadoutMobility({ slot: 1, primary: 'constructor', nades: 0 })).toBe(getWeapon('knife').mobility);
   });
+
+  it('moves at knife speed when a malformed snapshot hands it a non-string id', () => {
+    const bad = { toString: null } as unknown as string;
+    expect(loadoutMobility({ slot: 1, primary: bad, nades: 0 })).toBe(getWeapon('knife').mobility);
+    expect(loadoutMobility({ slot: 2, secondary: 7 as unknown as string, nades: 0 })).toBe(getWeapon('knife').mobility);
+  });
 });
 
 describe('loadoutFromSelf', () => {

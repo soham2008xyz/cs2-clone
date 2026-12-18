@@ -5,9 +5,9 @@ import {
   type ClientMsg,
   type PongMsg,
   type RosterMsg,
-  type ServerMsg,
   type SnapshotMsg,
   type WelcomeMsg,
+  validateServerMsg,
 } from '@cs2d/shared';
 
 /** How long a websocket may stay in CONNECTING before we give up on the host. */
@@ -19,6 +19,8 @@ export class ConnectTimeoutError extends Error {
     this.name = 'ConnectTimeoutError';
   }
 }
+
+const SERVER_MSG_TYPES: ReadonlySet<string> = new Set(['s', 'welcome', 'roster', 'chat', 'pong']);
 
 export class Connection {
   private ws!: WebSocket;
@@ -65,7 +67,11 @@ export class Connection {
 
   private dispatch(raw: unknown): void {
     if (typeof raw !== 'object' || raw === null) throw new Error('frame is not a message object');
-    const msg = raw as ServerMsg;
+    const t = (raw as { t?: unknown }).t;
+    if (typeof t !== 'string' || !SERVER_MSG_TYPES.has(t)) return; // a newer server's message: not ours to read
+    const msg = validateServerMsg(raw);
+    // a bad field would only throw later, in update(), out of reach of the frame's try/catch
+    if (msg === null) throw new Error(`malformed '${t}' message`);
     if (msg.t === 's') this.onSnapshot(msg);
     else if (msg.t === 'welcome') this.onWelcome(msg);
     else if (msg.t === 'roster') this.onRoster(msg);

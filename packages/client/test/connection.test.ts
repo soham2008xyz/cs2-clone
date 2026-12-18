@@ -253,6 +253,27 @@ describe('Connection — malformed frames', () => {
     }
   });
 
+  it('logs and skips a snapshot whose fields have the wrong type, and later frames still arrive', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const conn = new Connection();
+      const onSnapshot = vi.fn();
+      conn.onSnapshot = onSnapshot;
+      const sock = open(conn);
+      const me = { ammo: 30, reserve: 90, armor: 0, money: 800, slot: 1, weapon: 'ak47', reload: 0 };
+      expect(() => sock.onmessage!({ data: '{"t":"s","k":8,"a":3,"p":[],"g":{}}' })).not.toThrow();
+      expect(() => sock.onmessage!({ data: JSON.stringify({ t: 's', k: 9, a: 3, p: [], me: { ...me, pw: { toString: null } } }) })).not.toThrow();
+      expect(onSnapshot).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(2);
+      const good = { t: 's', k: 10, a: 3, p: [], g: [], me: { ...me, pw: 'ak47' } } as unknown as ServerMsg;
+      sock.onmessage!({ data: encode(good) });
+      expect(onSnapshot).toHaveBeenCalledTimes(1);
+      expect(onSnapshot).toHaveBeenCalledWith(good);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('logs and skips a frame whose handler throws', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

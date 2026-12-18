@@ -97,8 +97,9 @@ export function loadoutWeaponId(l: Loadout): string {
  * can be handed one by a newer server: it predicts knife speed rather than throw.
  */
 export function loadoutMobility(l: Loadout): number {
-  const id = loadoutWeaponId(l);
-  return getWeapon(Object.hasOwn(WEAPONS, id) ? id : 'knife').mobility;
+  const id: unknown = loadoutWeaponId(l);
+  // a malformed snapshot could slip a non-string id past the type
+  return getWeapon(typeof id === 'string' && Object.hasOwn(WEAPONS, id) ? id : 'knife').mobility;
 }
 
 export function loadoutFromSelf(me: SelfState): Loadout {
