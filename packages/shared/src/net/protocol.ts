@@ -231,7 +231,7 @@ function withOptional<M extends ClientMsg>(msg: M, v: Record<string, unknown>, c
   // Reads only the keys in `checks`, so extra fields in a message cost nothing.
   const picked: [string, unknown][] = [];
   for (const [key, ok] of Object.entries(checks)) {
-    const field = Object.hasOwn(v, key) ? v[key] : undefined;
+    const field: unknown = Object.getOwnPropertyDescriptor(v, key)?.value;
     if (field === undefined) continue;
     if (!ok(field)) return null;
     picked.push([key, field]);
