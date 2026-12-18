@@ -1,25 +1,38 @@
 import {
   buttonsToMove,
+  loadoutMobility,
   stepMovement,
+  switchLoadoutSlot,
   TICK_DT,
   type CompiledMap,
   type InputMsg,
+  type Loadout,
   type Vec2,
 } from '@cs2d/shared';
 
 interface PendingInput {
   input: InputMsg;
-  mobility: number;
+  canMove: boolean;
 }
+
+/** Knife out, nothing else: the speed the client assumed before it knew its loadout. */
+const BARE: Loadout = { slot: 3, nades: 0 };
 
 /**
  * Client-side prediction: applies local inputs immediately using the same
  * shared stepMovement() the server runs, then reconciles against
  * authoritative snapshots by replaying unacknowledged inputs.
+ *
+ * It also predicts the active slot: an input's `w` sets the mobility of that
+ * input and later ones, as the server applies `w` before it moves (#149).
  */
 export class Predictor {
   pos: Vec2 = { x: 0, y: 0 };
   seq = 0;
+  /** Predicted loadout after the latest local input. */
+  loadout: Loadout = BARE;
+  /** Server's loadout as of the last acked input. */
+  private serverLoadout: Loadout = BARE;
   private pending: PendingInput[] = [];
 
   constructor(private readonly map: CompiledMap) {}
@@ -31,24 +44,34 @@ export class Predictor {
     return msg;
   }
 
-  applyLocal(input: InputMsg, alive: boolean, mobility: number): void {
-    if (alive) {
-      this.pos = stepMovement(this.pos, buttonsToMove(input.b), mobility, this.map, TICK_DT);
-    }
-    this.pending.push({ input, mobility });
+  applyLocal(input: InputMsg, canMove: boolean): void {
+    this.step(input, canMove);
+    this.pending.push({ input, canMove });
     if (this.pending.length > 240) this.pending.shift(); // 4s safety cap
   }
 
-  /** Reset to the server's authoritative state, replay unacked inputs. */
-  reconcile(serverPos: Vec2, ackSeq: number, alive: boolean): void {
+  /**
+   * Reset to the server's authoritative state, replay unacked inputs.
+   * `loadout` is the server's as of `ackSeq` (from the same snapshot); without
+   * one, the last known server loadout stands.
+   */
+  reconcile(serverPos: Vec2, ackSeq: number, alive: boolean, loadout?: Loadout): void {
+    if (loadout) this.serverLoadout = loadout;
+    this.loadout = this.serverLoadout;
     this.pending = this.pending.filter((p) => p.input.s > ackSeq);
     this.pos = { x: serverPos.x, y: serverPos.y };
     if (!alive) {
       this.pending = [];
       return;
     }
-    for (const { input, mobility } of this.pending) {
-      this.pos = stepMovement(this.pos, buttonsToMove(input.b), mobility, this.map, TICK_DT);
+    for (const { input, canMove } of this.pending) this.step(input, canMove);
+  }
+
+  /** One input, in the server's order: switch slot first, then move with that weapon's mobility. */
+  private step(input: InputMsg, canMove: boolean): void {
+    this.loadout = switchLoadoutSlot(this.loadout, input.w);
+    if (canMove) {
+      this.pos = stepMovement(this.pos, buttonsToMove(input.b), loadoutMobility(this.loadout), this.map, TICK_DT);
     }
   }
 }

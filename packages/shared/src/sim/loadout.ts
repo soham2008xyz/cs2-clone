@@ -1,0 +1,41 @@
+import type { SelfState } from '../net/protocol.js';
+import { getWeapon } from './weapons.data.js';
+
+/**
+ * What a player carries, as far as slot switching and move speed care.
+ * The server builds it from its player state and the client from `SelfState`,
+ * so both run the same rules on the same inputs.
+ */
+export interface Loadout {
+  slot: number; // 1 primary, 2 secondary, 3 knife, 4 grenade
+  primary?: string; // weapon id
+  secondary?: string;
+  nades: number; // grenades carried
+}
+
+/** Slot is 1–4 and the player has something in it (the knife slot is always full). */
+export function canHoldSlot(l: Loadout, slot: number): boolean {
+  if (slot === 1) return Boolean(l.primary);
+  if (slot === 2) return Boolean(l.secondary);
+  if (slot === 4) return l.nades > 0;
+  return slot === 3;
+}
+
+/** The loadout after an input's `w`: a slot it can't hold leaves it unchanged. */
+export function switchLoadoutSlot(l: Loadout, slot: number | undefined): Loadout {
+  if (!slot || slot === l.slot || !canHoldSlot(l, slot)) return l;
+  return { ...l, slot };
+}
+
+/** Id of the weapon that sets speed: the gun in slot 1 or 2, else the knife (grenades move at knife speed). */
+export function loadoutWeaponId(l: Loadout): string {
+  if (l.slot === 1 && l.primary) return l.primary;
+  if (l.slot === 2 && l.secondary) return l.secondary;
+  return 'knife';
+}
+
+export const loadoutMobility = (l: Loadout): number => getWeapon(loadoutWeaponId(l)).mobility;
+
+export function loadoutFromSelf(me: SelfState): Loadout {
+  return { slot: me.slot, primary: me.pw, secondary: me.sw, nades: me.nades?.length ?? 0 };
+}

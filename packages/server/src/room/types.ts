@@ -6,6 +6,7 @@ import {
   FREEZE_TIME,
   getWeapon,
   HELMET_PEN_MULT,
+  loadoutWeaponId,
   PLANT_TIME,
   ROUND_END_TIME,
   ROUND_TIME,
@@ -13,6 +14,7 @@ import {
   type GameEvent,
   type GrenadeKind,
   type InputMsg,
+  type Loadout,
   type TeamId,
   type Vec2,
   type WeaponDef,
@@ -164,10 +166,15 @@ export const fallbackSlot = (p: PlayerConn): PlayerConn['activeSlot'] => {
   return 3;
 };
 
-export const activeWeapon = (p: PlayerConn): WeaponDef => {
-  const slot = slotOf(p);
-  return getWeapon(slot ? slot.id : 'knife');
-};
+/** The shared view of what the player carries, so slot and speed rules match the client's prediction. */
+export const loadoutOf = (p: PlayerConn): Loadout => ({
+  slot: p.activeSlot,
+  primary: p.primary?.id,
+  secondary: p.secondary?.id,
+  nades: p.nades.length,
+});
+
+export const activeWeapon = (p: PlayerConn): WeaponDef => getWeapon(loadoutWeaponId(loadoutOf(p)));
 
 /** Helmets make armor absorb more of every hit. */
 export const penVs = (victim: PlayerConn, pen: number): number => (victim.hasHelmet ? pen * HELMET_PEN_MULT : pen);

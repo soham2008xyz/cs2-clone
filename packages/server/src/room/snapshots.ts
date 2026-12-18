@@ -76,6 +76,8 @@ function selfState(room: Room, p: PlayerConn): SelfState {
     weapon: activeWeapon(p).id,
     reload: p.reloadEndTick > 0 ? p.reloadEndTick - room.tick : 0,
   };
+  if (p.primary) s.pw = p.primary.id;
+  if (p.secondary) s.sw = p.secondary.id;
   if (p.hasBomb) s.bomb = 1;
   if (p.hasKit) s.kit = 1;
   if (p.hasHelmet) s.helm = 1;

@@ -407,7 +407,7 @@ describe('GameScene.create — snapshots', () => {
     s.conn.onSnapshot(snap({}, [self(300, 400)]));
     expect(s.spawned).toBe(true);
     expect(s.predictor.pos).toEqual({ x: 300, y: 400 });
-    expect(s.predictor.reconcile).toHaveBeenCalledWith({ x: 300, y: 400 }, 3, false);
+    expect(s.predictor.reconcile).toHaveBeenCalledWith({ x: 300, y: 400 }, 3, false, undefined);
   });
 
   it('reconciles smoothly afterwards, and moves only while alive and out of freeze', () => {
@@ -416,14 +416,22 @@ describe('GameScene.create — snapshots', () => {
     s.predictor.reconcile.mockClear();
 
     s.conn.onSnapshot(snap({ m: { ph: 'live', end: 1, rn: 1, st: 0, sct: 0 } }, [self(305, 400)]));
-    expect(s.predictor.reconcile).toHaveBeenLastCalledWith({ x: 305, y: 400 }, 3, true);
+    expect(s.predictor.reconcile).toHaveBeenLastCalledWith({ x: 305, y: 400 }, 3, true, undefined);
 
     s.conn.onSnapshot(snap({ m: { ph: 'freeze', end: 1, rn: 1, st: 0, sct: 0 } }, [self(305, 400)]));
-    expect(s.predictor.reconcile).toHaveBeenLastCalledWith({ x: 305, y: 400 }, 3, false);
+    expect(s.predictor.reconcile).toHaveBeenLastCalledWith({ x: 305, y: 400 }, 3, false, undefined);
 
     s.conn.onSnapshot(snap({ m: { ph: 'live', end: 1, rn: 1, st: 0, sct: 0 } }, [self(305, 400, 0, 0)]));
-    expect(s.predictor.reconcile).toHaveBeenLastCalledWith({ x: 305, y: 400 }, 3, false);
+    expect(s.predictor.reconcile).toHaveBeenLastCalledWith({ x: 305, y: 400 }, 3, false, undefined);
     expect(s.alive).toBe(false);
+  });
+
+  it('hands the server loadout from SelfState to the predictor (#149)', () => {
+    s.conn.onSnapshot(snap({}, [self(300, 400)]));
+    s.predictor.pos = { x: 300, y: 400 };
+    const me = { ammo: 30, reserve: 90, armor: 0, money: 0, slot: 1, weapon: 'ak47', reload: 0, pw: 'ak47', sw: 'glock', nades: ['flash'] };
+    s.conn.onSnapshot(snap({ m: { ph: 'live', end: 1, rn: 1, st: 0, sct: 0 }, me }, [self(305, 400)]));
+    expect(s.predictor.reconcile).toHaveBeenLastCalledWith({ x: 305, y: 400 }, 3, true, { slot: 1, primary: 'ak47', secondary: 'glock', nades: 1 });
   });
 
   it('treats a >200px jump (round-start respawn) as a teleport', () => {
@@ -432,7 +440,7 @@ describe('GameScene.create — snapshots', () => {
     s.predictor.reconcile.mockClear();
     s.conn.onSnapshot(snap({}, [self(900, 900)]));
     expect(s.predictor.pos).toEqual({ x: 900, y: 900 });
-    expect(s.predictor.reconcile).toHaveBeenCalledWith({ x: 900, y: 900 }, 3, false);
+    expect(s.predictor.reconcile).toHaveBeenCalledWith({ x: 900, y: 900 }, 3, false, undefined);
   });
 
   it('does not snap on an x of 0 (not yet placed) once spawned', () => {
@@ -440,7 +448,7 @@ describe('GameScene.create — snapshots', () => {
     s.predictor.pos = { x: 300, y: 400 };
     s.predictor.reconcile.mockClear();
     s.conn.onSnapshot(snap({}, [self(0, 0)]));
-    expect(s.predictor.reconcile).toHaveBeenCalledWith({ x: 0, y: 0 }, 3, true);
+    expect(s.predictor.reconcile).toHaveBeenCalledWith({ x: 0, y: 0 }, 3, true, undefined);
   });
 
   it('publishes our vitals to the HUD', () => {

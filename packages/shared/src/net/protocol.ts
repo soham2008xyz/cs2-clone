@@ -80,6 +80,8 @@ export interface SelfState {
   money: number;
   slot: number; // 1 primary, 2 secondary, 3 knife, 4 grenade
   weapon: string;
+  pw?: string; // primary weapon id, if carried (client predicts slot switches from it)
+  sw?: string; // secondary weapon id, if carried
   reload: number; // ticks until reload completes (0 = not reloading)
   bomb?: 1; // carrying the bomb
   kit?: 1; // has defuse kit

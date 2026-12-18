@@ -11,6 +11,7 @@ export * from './sim/collision.js';
 export * from './sim/movement.js';
 export * from './sim/input.js';
 export * from './sim/weapons.data.js';
+export * from './sim/loadout.js';
 export * from './sim/combat.js';
 export * from './sim/economy.js';
 export * from './sim/match.js';
