@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { PFLAG, type GameEvent, type PlayerSnap, type RosterEntry, type SnapshotMsg, type WelcomeMsg } from '@cs2d/shared';
+import { PFLAG, PROTOCOL_VERSION, type GameEvent, type PlayerSnap, type RosterEntry, type SnapshotMsg, type WelcomeMsg } from '@cs2d/shared';
 import { fakeFactory, fakeObject, FakeEmitter, type FakeObject } from './phaserFakes.js';
 
 vi.mock('phaser', () => ({
@@ -347,6 +347,30 @@ describe('GameScene.create — welcome', () => {
     }
   });
 
+  it('accepts a welcome with our protocol version, or none from an older server', () => {
+    s.create();
+    s.conn.onWelcome({ t: 'welcome', id: 9, map: 'testarena', tick: 0, pv: PROTOCOL_VERSION });
+    expect(s.myId).toBe(9);
+    s.create();
+    s.conn.onWelcome({ t: 'welcome', id: 4, map: 'testarena', tick: 0 });
+    expect(s.myId).toBe(4);
+  });
+
+  it('leaves with a reload hint when the server speaks another protocol version', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      s.create();
+      s.conn.onWelcome({ t: 'welcome', id: 9, map: 'testarena', tick: 0, pv: PROTOCOL_VERSION + 1 });
+      expect(s.myId).toBe(-1);
+      expect(s.conn.disconnect).toHaveBeenCalled();
+      expect(s.statusText.text).toBe('This room needs a newer client — reload the page');
+      vi.runAllTimers();
+      expect(s.game.events.payloads('session:end')).toEqual([['This room needs a newer client — reload the page']]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('saves the resume token even when it restarts for a map mismatch', () => {
     const m = new Map<string, string>();
     vi.stubGlobal('sessionStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v) });
@@ -512,6 +536,62 @@ describe('GameScene.create — snapshots', () => {
     const evs: GameEvent[] = [{ e: 'defused' }, { e: 'swap' }];
     s.conn.onSnapshot(snap({ ev: evs }, [self(100, 100)]));
     expect(s.handleEvent.mock.calls.map((c) => c[0])).toEqual(evs);
+  });
+});
+
+describe('GameScene.create — version skew', () => {
+  it('skips an event that throws and still handles the rest of the batch', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      s.create();
+      s.conn.onWelcome({ t: 'welcome', id: 1, map: 'testarena', tick: 0 });
+      s.predictor.reconcile = vi.fn();
+      const real = s.handleEvent.bind(s);
+      s.handleEvent = vi.fn((ev: GameEvent) => {
+        if (ev.e === 'defused') throw new Error('boom');
+        real(ev);
+      });
+      s.conn.onSnapshot(snap({ ev: [{ e: 'defused' }, { e: 'match_end', winner: 'CT' }] }, [self(100, 100)]));
+      expect(s.game.events.payloads('hud:matchend')).toHaveLength(1);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('skips a null event without throwing in the log line, then handles match_end', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      s.create();
+      s.conn.onWelcome({ t: 'welcome', id: 1, map: 'testarena', tick: 0 });
+      s.predictor.reconcile = vi.fn();
+      const evs = [null, { e: 'match_end', winner: 'CT' }] as unknown as GameEvent[];
+      s.conn.onSnapshot(snap({ ev: evs }, [self(100, 100)]));
+      expect(s.game.events.payloads('hud:matchend')).toHaveLength(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('plays a shot from a weapon this build does not know, then handles match_end', () => {
+    s.create();
+    s.conn.onWelcome({ t: 'welcome', id: 1, map: 'testarena', tick: 0 });
+    s.predictor.reconcile = vi.fn();
+    const evs = [
+      { e: 'shot', id: 2, x: 0, y: 0, tx: 10, ty: 0, w: 'railgun' },
+      { e: 'match_end', winner: 'CT' },
+    ] as unknown as GameEvent[];
+    s.conn.onSnapshot(snap({ ev: evs }, [self(100, 100)]));
+    expect(sfx).toHaveBeenCalledWith('shot_rifle', { x: 0, y: 0 }, expect.anything());
+    expect(s.game.events.payloads('hud:matchend')).toHaveLength(1);
+  });
+
+  it('sends the player back to the menu with a reload hint for a map this build does not know', () => {
+    session.map = 'nuke2099';
+    expect(() => s.create()).not.toThrow();
+    expect(s.game.events.payloads('session:end')).toEqual([['This room needs a newer client — reload the page']]);
+    expect(s.conn.connect).not.toHaveBeenCalled();
   });
 });
 

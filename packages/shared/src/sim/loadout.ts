@@ -1,6 +1,6 @@
 import { DRAW_TIME, GRENADE_THROW_COOLDOWN, TICK_RATE } from '../constants.js';
 import type { SelfState } from '../net/protocol.js';
-import { getWeapon, type WeaponDef } from './weapons.data.js';
+import { getWeapon, WEAPONS, type WeaponDef } from './weapons.data.js';
 
 /** Ticks after any slot change before the new weapon can fire or throw. */
 export const DRAW_DELAY_TICKS = Math.round(DRAW_TIME * TICK_RATE);
@@ -92,7 +92,14 @@ export function loadoutWeaponId(l: Loadout): string {
   return 'knife';
 }
 
-export const loadoutMobility = (l: Loadout): number => getWeapon(loadoutWeaponId(l)).mobility;
+/**
+ * Speed factor of the weapon in hand. A client built before a weapon existed
+ * can be handed one by a newer server: it predicts knife speed rather than throw.
+ */
+export function loadoutMobility(l: Loadout): number {
+  const id = loadoutWeaponId(l);
+  return getWeapon(Object.hasOwn(WEAPONS, id) ? id : 'knife').mobility;
+}
 
 export function loadoutFromSelf(me: SelfState): Loadout {
   return { slot: me.slot, primary: me.pw, secondary: me.sw, nades: me.nades?.length ?? 0, cd: me.cd ?? 0 };

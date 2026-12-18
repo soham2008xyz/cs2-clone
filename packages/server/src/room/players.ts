@@ -7,6 +7,7 @@ import {
   lateJoinMoney,
   MAX_HP,
   MAX_PLAYERS_PER_ROOM,
+  PROTOCOL_VERSION,
   START_MONEY,
   type TeamId,
   type Vec2,
@@ -199,7 +200,7 @@ export function removePlayer(room: Room, id: number) {
 }
 
 function sendWelcome(room: Room, p: PlayerConn): void {
-  p.ws?.send(encode({ t: 'welcome', id: p.id, map: room.map.def.name, tick: room.tick, rt: p.resumeToken }));
+  p.ws?.send(encode({ t: 'welcome', id: p.id, map: room.map.def.name, tick: room.tick, pv: PROTOCOL_VERSION, rt: p.resumeToken }));
 }
 
 export function disconnectPlayer(room: Room, id: number, ws: WebSocket | null): void {

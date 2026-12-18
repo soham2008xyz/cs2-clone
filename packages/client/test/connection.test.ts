@@ -233,3 +233,38 @@ describe('resume token storage', () => {
     expect(() => saveResumeToken('ABCD', 't')).not.toThrow();
   });
 });
+
+describe('Connection — malformed frames', () => {
+  it('logs and skips a frame that is not JSON, and later frames still arrive', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const conn = new Connection();
+      const onRoster = vi.fn();
+      conn.onRoster = onRoster;
+      const sock = open(conn);
+      expect(() => sock.onmessage!({ data: 'not json{' })).not.toThrow();
+      expect(() => sock.onmessage!({ data: 'null' })).not.toThrow();
+      const roster: ServerMsg = { t: 'roster', players: [] };
+      sock.onmessage!({ data: encode(roster) });
+      expect(onRoster).toHaveBeenCalledWith(roster);
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('logs and skips a frame whose handler throws', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const conn = new Connection();
+      conn.onChat = () => {
+        throw new Error('boom');
+      };
+      const sock = open(conn);
+      expect(() => sock.onmessage!({ data: encode({ t: 'chat', from: 'a', text: 'b', team: null } as ServerMsg) })).not.toThrow();
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

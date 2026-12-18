@@ -2,10 +2,11 @@ import Phaser from 'phaser';
 import {
   BTN,
   getMap,
-  getWeapon,
+  listMaps,
   GRENADES,
   loadoutFromSelf,
   PFLAG,
+  PROTOCOL_VERSION,
   TICK_MS,
   TICK_RATE,
   WEAPONS,
@@ -40,6 +41,8 @@ import { initPause, teardownPause } from '../pause.js';
 
 /** How long the disconnect message stays up before the player returns to the menu. */
 const SESSION_END_DELAY_MS = 3000;
+/** Shown when this page is older or newer than the server it reached. */
+const RELOAD_MESSAGE = 'This room needs a newer client — reload the page';
 /** How long after a buy request a money drop still counts as that purchase (plays the buy sound). */
 const BUY_CONFIRM_MS = 1000;
 /** Volume change per press of - or =. */
@@ -151,6 +154,11 @@ export class GameScene extends Phaser.Scene {
     this.buyPendingUntil = 0;
     this.paused = false;
     this.reconnectAttempt = 0;
+    if (!listMaps().includes(session.map)) {
+      // a server built after this page loaded can host a map we don't ship
+      this.game.events.emit('session:end', RELOAD_MESSAGE);
+      return;
+    }
     this.map = getMap(session.map);
     this.predictor = new Predictor(this.map);
     renderMap(this, this.map);
@@ -255,6 +263,12 @@ export class GameScene extends Phaser.Scene {
 
     this.conn.onWelcome = (msg) => {
       saveResumeToken(session.roomCode, msg.rt); // before any restart, so the rebuilt scene reclaims this slot
+      if ((msg.pv ?? 1) !== PROTOCOL_VERSION) {
+        // this page was built for another server: a reload fetches the matching client
+        this.conn.disconnect();
+        this.endSession(RELOAD_MESSAGE);
+        return;
+      }
       if (msg.map !== session.map) {
         // joined a room running a different map than the menu assumed:
         // fix the session and rebuild the whole game against the right map
@@ -308,7 +322,7 @@ export class GameScene extends Phaser.Scene {
           match: this.match,
         });
       }
-      for (const ev of msg.ev ?? []) this.handleEvent(ev);
+      this.handleEvents(msg.ev ?? []);
     };
     this.conn.onClose = (code, reason) => {
       this.onConnectionLost(code, reason);
@@ -438,6 +452,19 @@ export class GameScene extends Phaser.Scene {
     return this.roster.get(id)?.name ?? `#${id}`;
   }
 
+  /** Runs each event on its own, so one this build can't handle doesn't drop the rest of the batch. */
+  private handleEvents(events: GameEvent[]): void {
+    for (const ev of events) {
+      try {
+        this.handleEvent(ev);
+      } catch (err) {
+        // the event may be malformed (even null): the log line must not throw too
+        const label = typeof ev === 'object' && ev !== null ? String(ev.e) : String(ev);
+        console.warn('[net] skipped event %s:', label, err);
+      }
+    }
+  }
+
   private handleEvent(ev: GameEvent): void {
     switch (ev.e) {
       case 'shot':
@@ -515,7 +542,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onShot(ev: Extract<GameEvent, { e: 'shot' }>): void {
-    const cls = getWeapon(ev.w).cls;
+    // a newer server can send a weapon this build doesn't know: sound it as a rifle
+    const cls = WEAPONS[ev.w]?.cls ?? 'rifle';
     sfx(`shot_${cls}`, { x: ev.x, y: ev.y }, this.listener);
     if (tabHidden()) return;
     this.tracers.push({ x: ev.x, y: ev.y, tx: ev.tx, ty: ev.ty, until: this.time.now + 70 });
