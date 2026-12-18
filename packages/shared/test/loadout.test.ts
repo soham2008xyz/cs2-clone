@@ -38,6 +38,10 @@ describe('loadoutMobility — unknown weapon', () => {
   it('moves at knife speed with a gun this build does not know, instead of throwing', () => {
     expect(loadoutMobility({ slot: 1, primary: 'railgun', nades: 0 })).toBe(getWeapon('knife').mobility);
   });
+
+  it('does not mistake an inherited property name for a weapon', () => {
+    expect(loadoutMobility({ slot: 1, primary: 'constructor', nades: 0 })).toBe(getWeapon('knife').mobility);
+  });
 });
 
 describe('loadoutFromSelf', () => {

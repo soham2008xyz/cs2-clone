@@ -559,6 +559,21 @@ describe('GameScene.create — version skew', () => {
     }
   });
 
+  it('skips a null event without throwing in the log line, then handles match_end', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      s.create();
+      s.conn.onWelcome({ t: 'welcome', id: 1, map: 'testarena', tick: 0 });
+      s.predictor.reconcile = vi.fn();
+      const evs = [null, { e: 'match_end', winner: 'CT' }] as unknown as GameEvent[];
+      s.conn.onSnapshot(snap({ ev: evs }, [self(100, 100)]));
+      expect(s.game.events.payloads('hud:matchend')).toHaveLength(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('plays a shot from a weapon this build does not know, then handles match_end', () => {
     s.create();
     s.conn.onWelcome({ t: 'welcome', id: 1, map: 'testarena', tick: 0 });

@@ -458,7 +458,9 @@ export class GameScene extends Phaser.Scene {
       try {
         this.handleEvent(ev);
       } catch (err) {
-        console.warn('[net] skipped event %s:', String(ev.e), err);
+        // the event may be malformed (even null): the log line must not throw too
+        const label = typeof ev === 'object' && ev !== null ? String(ev.e) : String(ev);
+        console.warn('[net] skipped event %s:', label, err);
       }
     }
   }

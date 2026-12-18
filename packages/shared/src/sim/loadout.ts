@@ -80,7 +80,10 @@ export function loadoutWeaponId(l: Loadout): string {
  * Speed factor of the weapon in hand. A client built before a weapon existed
  * can be handed one by a newer server: it predicts knife speed rather than throw.
  */
-export const loadoutMobility = (l: Loadout): number => (WEAPONS[loadoutWeaponId(l)] ?? getWeapon('knife')).mobility;
+export function loadoutMobility(l: Loadout): number {
+  const id = loadoutWeaponId(l);
+  return getWeapon(Object.hasOwn(WEAPONS, id) ? id : 'knife').mobility;
+}
 
 export function loadoutFromSelf(me: SelfState): Loadout {
   return { slot: me.slot, primary: me.pw, secondary: me.sw, nades: me.nades?.length ?? 0, cd: me.cd ?? 0 };
