@@ -218,17 +218,16 @@ function eventsFor(room: Room, p: PlayerConn, events: QueuedEvent[], seen: Map<n
       const src = room.players.get(e.src);
       if (src && src.team !== p.team && !seen.get(src.id)?.live) continue; // hidden enemy's shot or throw
     }
-    const out = sightedForm(room, p, e, vantages, smokes);
-    if (out) ev.push(out);
+    pushSighted(ev, room, p, e, vantages, smokes);
   }
   return ev;
 }
 
-/** The event itself, or for a positional world event out of the recipient's view, its hidden form. */
-function sightedForm(room: Room, p: PlayerConn, e: QueuedEvent, vantages: Vec2[], smokes: Occluder[]): GameEvent | undefined {
+/** Push the event itself, or for a positional world event out of the recipient's view, its hidden form (if any). */
+function pushSighted(ev: GameEvent[], room: Room, p: PlayerConn, e: QueuedEvent, vantages: Vec2[], smokes: Occluder[]): void {
   const sight = e.sight;
-  if (!sight || sight.team === p.team || canSeeArea(vantages, sight.pos, sight.radius, room.map, smokes)) return e.ev;
-  return sight.hidden;
+  if (!sight || sight.team === p.team || canSeeArea(vantages, sight.pos, sight.radius, room.map, smokes)) ev.push(e.ev);
+  else if (sight.hidden) ev.push(sight.hidden);
 }
 
 /** What every recipient's snapshot this tick is cut from. */
