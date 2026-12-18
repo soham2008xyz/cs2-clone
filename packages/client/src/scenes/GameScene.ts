@@ -292,7 +292,7 @@ export class GameScene extends Phaser.Scene {
         try {
           this.handleEvent(ev);
         } catch (err) {
-          console.warn(`[net] skipped event ${String(ev.e)}:`, err);
+          console.warn('[net] skipped event %s:', String(ev.e), err);
         }
       }
     };
