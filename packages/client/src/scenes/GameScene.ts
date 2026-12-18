@@ -123,7 +123,8 @@ export class GameScene extends Phaser.Scene {
   private paused = false;
   /** Retries used since the last welcome; see net/reconnect.ts. */
   private reconnectAttempt = 0;
-  private reconnectTimer?: Phaser.Time.TimerEvent;
+  /** Wall-clock timer, like sessionEndTimer, so a hidden tab still retries. */
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private buyOpen = false;
   /** Set when the buy menu closes under a held click, so that click never turns into a shot. */
   private attackLatched = false;
@@ -203,7 +204,7 @@ export class GameScene extends Phaser.Scene {
       this.game.events.off('chat:toggle', this.onChatToggle, this);
       this.game.events.off('buy:toggle', this.onBuyToggle, this);
       this.pingTimer?.destroy();
-      this.reconnectTimer?.remove(false);
+      this.clearReconnectTimer();
       this.clearSessionEndTimer();
       teardownPause();
     });
@@ -346,22 +347,28 @@ export class GameScene extends Phaser.Scene {
       this.endSession(closeMessage(code, reason));
       return;
     }
-    this.reconnectTimer?.remove(false); // never two retries in flight
+    this.clearReconnectTimer(); // never two retries in flight
     this.reconnectAttempt++;
     // the server hands out a fresh player on rejoin: start prediction over
     this.predictor = new Predictor(this.map);
     this.spawned = false;
     this.statusText.setText(`Reconnecting… (${this.reconnectAttempt}/${MAX_RECONNECT_ATTEMPTS})`).setVisible(true);
-    this.reconnectTimer = this.time.delayedCall(delay, () => {
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
       this.openConnection(false);
-    });
+    }, delay);
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
   }
 
   /** Esc → Leave match: close the socket on purpose and go straight back to the menu. */
   private leaveMatch(): void {
     if (this.ending) return;
     this.ending = true;
-    this.reconnectTimer?.remove(false);
+    this.clearReconnectTimer();
     this.clearSessionEndTimer();
     this.pingTimer?.destroy();
     teardownPause();
