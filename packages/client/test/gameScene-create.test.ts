@@ -112,6 +112,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('GameScene.create — setup', () => {
@@ -256,8 +257,7 @@ describe('GameScene.create — connection lifecycle', () => {
   it('ends the session with a hint when the server cannot be reached', async () => {
     s.create();
     connectDeferred.reject(new Error('nope'));
-    await vi.waitFor(() => expect(s.time.delayedCall).toHaveBeenCalled());
-    expect(s.statusText.text).toMatch(/cannot reach server/);
+    await vi.waitFor(() => expect(s.statusText.text).toMatch(/cannot reach server/));
     expect(s.conn.send).not.toHaveBeenCalled();
   });
 
@@ -517,11 +517,13 @@ describe('GameScene — reconnect on a dropped connection', () => {
 
   it.each([4004, 4003, 1008])('does not retry a %i close', async (code) => {
     await joined();
+    vi.useFakeTimers();
     s.conn.onClose(code, 'nope');
     expect(s.statusText.text).not.toMatch(/Reconnecting/);
-    const [delay, done] = lastDelayed();
-    expect(delay).toBe(3000);
-    done();
+    expect(s.time.delayedCall).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2999);
+    expect(s.game.events.emitted.some((e) => e.event === 'session:end')).toBe(false);
+    vi.advanceTimersByTime(1);
     expect(s.game.events.emitted.some((e) => e.event === 'session:end')).toBe(true);
     expect(s.conn.connect).toHaveBeenCalledTimes(1);
     expect(joinField.value).toBe('');
@@ -529,6 +531,7 @@ describe('GameScene — reconnect on a dropped connection', () => {
 
   it('gives up after a bounded number of retries and prefills the join field', async () => {
     await joined();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     s.conn.connect.mockImplementation(() => Promise.reject(new Error('down')));
     s.conn.onClose(1006, '');
     const delays: number[] = [];
@@ -537,16 +540,17 @@ describe('GameScene — reconnect on a dropped connection', () => {
       delays.push(delay);
       const before = (s.time.delayedCall as Mock).mock.calls.length;
       retry();
-      await vi.waitFor(() => expect((s.time.delayedCall as Mock).mock.calls).toHaveLength(before + 1));
+      // the last failure gives up instead of scheduling another retry
+      if (i < 2) await vi.waitFor(() => expect((s.time.delayedCall as Mock).mock.calls).toHaveLength(before + 1));
+      else await vi.waitFor(() => expect(s.statusText.text).toBe('disconnected from server'));
     }
     expect(delays[1]).toBeGreaterThan(delays[0]);
     expect(delays[2]).toBeGreaterThan(delays[1]);
     expect(s.conn.connect).toHaveBeenCalledTimes(4);
     expect(s.statusText.text).toBe('disconnected from server');
     expect(joinField.value).toBe('ABCD');
-    const [delay, done] = lastDelayed();
-    expect(delay).toBe(3000);
-    done();
+    expect(s.game.events.emitted.some((e) => e.event === 'session:end')).toBe(false);
+    vi.advanceTimersByTime(3000);
     expect(s.game.events.emitted.find((e) => e.event === 'session:end')?.args).toEqual(['disconnected from server']);
   });
 
@@ -577,8 +581,7 @@ describe('GameScene — reconnect on a dropped connection', () => {
     const { ConnectTimeoutError } = await import('../src/net/connection.js');
     s.create();
     connectDeferred.reject(new ConnectTimeoutError('ws://h?room=ABCD'));
-    await vi.waitFor(() => expect(s.time.delayedCall).toHaveBeenCalled());
-    expect(s.statusText.text).toMatch(/did not answer/);
+    await vi.waitFor(() => expect(s.statusText.text).toMatch(/did not answer/));
   });
 });
 
