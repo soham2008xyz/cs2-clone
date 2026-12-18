@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { DEFAULT_PISTOL, encode, getWeapon, MAX_HP, START_MONEY, type TeamId, type Vec2 } from '@cs2d/shared';
+import {
+  DEFAULT_PISTOL,
+  encode,
+  getWeapon,
+  MAX_HP,
+  MAX_PLAYERS_PER_ROOM,
+  START_MONEY,
+  type TeamId,
+  type Vec2,
+} from '@cs2d/shared';
 import { BotController, type BotDifficulty } from '../bots/bot.js';
 import type { Room } from '../room.js';
 import { assignBomb, dropBomb } from './bomb.js';
@@ -17,12 +26,64 @@ export function aliveCount(room: Room, team: TeamId): number {
   return teamPlayers(room, team).filter((p) => p.alive).length;
 }
 
-function pickTeam(room: Room, requested?: TeamId): TeamId {
-  if (requested === 'T' || requested === 'CT') return requested;
-  let t = 0;
-  let ct = 0;
-  for (const p of room.players.values()) p.team === 'T' ? t++ : ct++;
-  return t <= ct ? 'T' : 'CT';
+/** Most players (humans + bots) one side may hold. */
+export const TEAM_CAP = MAX_PLAYERS_PER_ROOM / 2;
+
+const other = (team: TeamId): TeamId => (team === 'T' ? 'CT' : 'T');
+
+interface TeamCount {
+  all: number;
+  humans: number;
+}
+
+/**
+ * Players per side. Slots held for a resume count toward `all` but not `humans`:
+ * the person rejoining without a token is often the one who left that slot.
+ */
+function teamCounts(room: Room, exclude?: PlayerConn): Record<TeamId, TeamCount> {
+  const c: Record<TeamId, TeamCount> = { T: { all: 0, humans: 0 }, CT: { all: 0, humans: 0 } };
+  for (const p of room.players.values()) {
+    if (p === exclude) continue;
+    c[p.team].all++;
+    if (!room.bots.has(p.id) && p.disconnectedAtTick === undefined) c[p.team].humans++;
+  }
+  return c;
+}
+
+/**
+ * Auto pick: a side below TEAM_CAP, then the one with fewer humans (humansFirst) or fewer
+ * players overall, then the other count, then T.
+ */
+function autoTeam(c: Record<TeamId, TeamCount>, humansFirst: boolean): TeamId {
+  const tOpen = c.T.all < TEAM_CAP;
+  const ctOpen = c.CT.all < TEAM_CAP;
+  if (tOpen !== ctOpen) return tOpen ? 'T' : 'CT';
+  const [a, b]: (keyof TeamCount)[] = humansFirst ? ['humans', 'all'] : ['all', 'humans'];
+  if (c.T[a] !== c.CT[a]) return c.T[a] < c.CT[a] ? 'T' : 'CT';
+  return c.T[b] <= c.CT[b] ? 'T' : 'CT';
+}
+
+/**
+ * The team a joiner gets. A request is granted while its side is below TEAM_CAP and, for a
+ * human (`balance`), while it leaves the sides' humans at most one apart; otherwise auto.
+ */
+function pickTeam(room: Room, requested: TeamId | undefined, balance: boolean): TeamId {
+  const c = teamCounts(room);
+  if (requested === 'T' || requested === 'CT') {
+    const fits = c[requested].all < TEAM_CAP;
+    const fair = !balance || c[requested].humans <= c[other(requested)].humans;
+    if (fits && fair) return requested;
+  }
+  return autoTeam(c, balance);
+}
+
+/** Late joiners start with their team's average money, never below START_MONEY. */
+function joinMoney(room: Room, team: TeamId): number {
+  if (room.phase === 'waiting') return START_MONEY;
+  const mates = teamPlayers(room, team);
+  if (mates.length === 0) return START_MONEY;
+  const avg = mates.reduce((sum, p) => sum + p.money, 0) / mates.length;
+  return Math.max(START_MONEY, Math.round(avg));
 }
 
 export function spawnPos(room: Room, team: TeamId, index: number): Vec2 {
@@ -57,17 +118,33 @@ export function botToReplace(room: Room, requestedTeam?: TeamId): PlayerConn | n
 }
 
 export function addHuman(room: Room, ws: WebSocket | null, name: string, requestedTeam?: TeamId): PlayerConn {
-  if (!room.isFull) return addPlayer(room, ws, name, requestedTeam);
-  const victim = botToReplace(room, requestedTeam);
+  if (!room.isFull) return addPlayer(room, ws, name, requestedTeam, true);
+  // both sides sit at TEAM_CAP: weigh only the human balance, then take a bot's seat
+  const c = teamCounts(room);
+  const wanted =
+    (requestedTeam === 'T' || requestedTeam === 'CT') && c[requestedTeam].humans <= c[other(requestedTeam)].humans
+      ? requestedTeam
+      : autoTeam(c, true);
+  const victim = botToReplace(room, wanted);
   if (!victim) throw new RoomFullError();
   removePlayer(room, victim.id); // drops the bomb if the bot had it
   return addPlayer(room, ws, name, victim.team);
 }
 
-export function addPlayer(room: Room, ws: WebSocket | null, name: string, requestedTeam?: TeamId): PlayerConn {
+/**
+ * Seats a player. A side never goes past TEAM_CAP; with `balance` (human joins) a request that
+ * would put the sides' humans more than one apart falls back to auto.
+ */
+export function addPlayer(
+  room: Room,
+  ws: WebSocket | null,
+  name: string,
+  requestedTeam?: TeamId,
+  balance = false,
+): PlayerConn {
   if (room.isFull) throw new RoomFullError();
   if (ws) room.hadHuman = true;
-  const team = pickTeam(room, requestedTeam);
+  const team = pickTeam(room, requestedTeam, balance);
   const player: PlayerConn = {
     id: room.nextId++,
     ws,
@@ -77,7 +154,7 @@ export function addPlayer(room: Room, ws: WebSocket | null, name: string, reques
     aim: 0,
     hp: MAX_HP,
     armor: 0,
-    money: START_MONEY,
+    money: joinMoney(room, team),
     alive: true,
     hasBomb: false,
     hasKit: false,
@@ -195,6 +272,10 @@ export function setTeam(room: Room, id: number, team: TeamId): void {
   if (team !== 'T' && team !== 'CT') return;
   const p = room.players.get(id);
   if (!p || p.team === team || room.phase !== 'waiting') return;
+  const c = teamCounts(room, p);
+  if (c[team].all >= TEAM_CAP) return;
+  // after the move: humans on `team` = c[team].humans + 1, on the other side = c[other].humans
+  if (!room.bots.has(id) && c[team].humans + 1 - c[other(team)].humans > 1) return;
   p.team = team;
   const teamCount = teamPlayers(room, team).length - 1;
   p.pos = spawnPos(room, team, Math.max(0, teamCount));
