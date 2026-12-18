@@ -3,6 +3,7 @@ import {
   BTN,
   canHoldSlot,
   clampMoney,
+  fireIntervalTicks,
   FRIENDLY_FIRE,
   getWeapon,
   TICK_RATE,
@@ -77,7 +78,7 @@ export function tryFire(room: Room, p: PlayerConn, input: InputMsg): void {
     return;
   }
 
-  p.nextShotTick = room.tick + Math.max(1, Math.round(TICK_RATE / (w.rpm / 60)));
+  p.nextShotTick = room.tick + fireIntervalTicks(w); // shared with client prediction
   if (slot) slot.ammo--;
 
   const spread = shotSpread(p, w, input);

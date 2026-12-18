@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canHoldSlot, DRAW_DELAY_TICKS, dropLoadoutWeapon, getWeapon, THROW_COOLDOWN_TICKS, throwLoadoutGrenade, tickLoadout, loadoutFromSelf, loadoutMobility, switchLoadoutSlot, type Loadout } from '../src/index.js';
+import { canHoldSlot, DRAW_DELAY_TICKS, dropLoadoutWeapon, fireIntervalTicks, fireLoadoutWeapon, WEAPONS, getWeapon, THROW_COOLDOWN_TICKS, throwLoadoutGrenade, tickLoadout, loadoutFromSelf, loadoutMobility, switchLoadoutSlot, type Loadout } from '../src/index.js';
 
 const rifleAndPistol: Loadout = { slot: 1, primary: 'ak47', secondary: 'glock', nades: 0 };
 
@@ -85,5 +85,34 @@ describe('draw delay and throw cooldown', () => {
     const l = { slot: 4, nades: 2, cd: 1 };
     expect(throwLoadoutGrenade(l)).toBe(l);
     expect(throwLoadoutGrenade(tickLoadout(l)).nades).toBe(1);
+  });
+});
+
+describe('fire delay', () => {
+  it('turns rpm into whole ticks between shots, at least one', () => {
+    expect(fireIntervalTicks(getWeapon('knife'))).toBe(33);
+    expect(fireIntervalTicks(getWeapon('ak47'))).toBe(6);
+    expect(fireIntervalTicks({ ...getWeapon('ak47'), rpm: 100000 })).toBe(1);
+  });
+
+  it('a knife swing starts the swing interval, which a slot switch keeps', () => {
+    const swung = fireLoadoutWeapon({ slot: 3, nades: 1 });
+    expect(swung.cd).toBe(33);
+    expect(switchLoadoutSlot(swung, 4).cd).toBe(33);
+  });
+
+  it('ignores a swing while the cooldown runs, and grenades', () => {
+    expect(fireLoadoutWeapon({ slot: 3, nades: 0, cd: 2 }).cd).toBe(2);
+    const nade: Loadout = { slot: 4, nades: 1 };
+    expect(fireLoadoutWeapon(nade)).toBe(nade);
+  });
+
+  it('leaves guns alone: their ammo and reloads are not predicted', () => {
+    expect(fireLoadoutWeapon(rifleAndPistol)).toBe(rifleAndPistol);
+  });
+
+  // Gun shots stay unpredicted because no gun's delay outlasts the draw delay that a switch starts anyway.
+  it('no gun fires slower than the draw delay', () => {
+    for (const w of Object.values(WEAPONS).filter((x) => x.cls !== 'knife')) expect(fireIntervalTicks(w), w.id).toBeLessThanOrEqual(DRAW_DELAY_TICKS);
   });
 });
