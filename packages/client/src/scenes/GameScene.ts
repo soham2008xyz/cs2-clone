@@ -149,9 +149,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Zoom so a fixed world extent fills the canvas, whatever the window size (#144). */
-  private fitCamera(): void {
+  private readonly fitCamera = (): void => {
     this.cameras.main.setZoom(cameraZoom(this.scale.width, this.scale.height));
-  }
+  };
 
   create(): void {
     if (import.meta.env.DEV) (window as unknown as { __scene?: GameScene }).__scene = this; // dev-only debug handle
@@ -193,7 +193,7 @@ export class GameScene extends Phaser.Scene {
 
     this.cameras.main.setBounds(0, 0, this.map.widthPx, this.map.heightPx);
     this.fitCamera();
-    this.scale.on('resize', this.fitCamera, this);
+    this.scale.on('resize', this.fitCamera);
     this.cameras.main.centerOn(this.map.widthPx / 2, this.map.heightPx / 2);
 
     const keyboard = this.input.keyboard;
@@ -224,7 +224,7 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on('chat:toggle', this.onChatToggle, this);
     this.game.events.on('buy:toggle', this.onBuyToggle, this);
     this.events.once('shutdown', () => {
-      this.scale.off('resize', this.fitCamera, this);
+      this.scale.off('resize', this.fitCamera);
       this.game.events.off('buy', this.onBuy, this);
       this.game.events.off('chat:send', this.onChatSend, this);
       this.game.events.off('chat:toggle', this.onChatToggle, this);
