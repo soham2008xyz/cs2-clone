@@ -4,7 +4,8 @@ services:
     runtime: node
     plan: free
     branch: main
-    buildCommand: npm ci --include=dev && npm run build
+    # Dev deps are needed to build (vite, typescript); tsx, which runs the server, is a runtime dep
+    buildCommand: npm ci --include=dev --ignore-scripts && npm run build
     # node directly, not npm start: npm does not pass SIGTERM on, so the graceful shutdown would never run
     startCommand: node --import tsx packages/server/src/index.ts
     healthCheckPath: /rooms

@@ -3,6 +3,7 @@ set -euo pipefail
 
 export PATH="/usr/local/bin:${PATH}"
 
+# The minimum Node version: keep in step with .nvmrc and package.json engines.
 NODE_VERSION="24.15.0"
 # sha256 of node-v${NODE_VERSION}-linux-x64.tar.xz, from https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt.
 # Update both lines together.
@@ -11,8 +12,12 @@ need_node=0
 if ! command -v node >/dev/null 2>&1; then
   need_node=1
 else
-  major="$(node -p "process.versions.node.split('.')[0]")"
-  if [[ "$major" != "24" ]]; then
+  # Any 24.x at or above NODE_VERSION passes package.json engines; anything else is replaced.
+  if ! node -e '
+    const [ma, mi, pa] = process.versions.node.split(".").map(Number);
+    const [wa, wi, wp] = process.argv[1].split(".").map(Number);
+    process.exit(ma === wa && (mi > wi || (mi === wi && pa >= wp)) ? 0 : 1);
+  ' "$NODE_VERSION"; then
     need_node=1
   fi
 fi

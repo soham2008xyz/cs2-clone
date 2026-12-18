@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Repo layout
-- npm workspaces (ESM, `"type": "module"`), Node `>=24.15.0 <25`.
+- npm workspaces (ESM, `"type": "module"`), Node `>=24.15.0 <25`, pinned by `.nvmrc` (both workflows read it) and enforced by `engine-strict=true` in `.npmrc`.
 - `packages/shared`: pure TypeScript deterministic simulation + wire protocol. Source of truth (no Phaser/Node APIs). Exports from `src/index.ts`.
 - `packages/server`: Node + `ws`. `RoomManager` hosts `Room`s (60Hz tick, 30Hz snapshots). Bots are players with `ws: null` and go through the exact same input path as network clients.
 - `packages/client`: Phaser 3 + Vite (jsdom for tests). Client prediction + reconciliation for local player, snapshot interpolation for others, visibility-polygon fog of war.
@@ -9,7 +9,7 @@
 ## Commands
 - `npm install`
 - Dev: `npm run dev:server` (:8090 ws/http), `npm run dev:client` (:5173). Open the client in browser.
-- Build: `npm run build` runs `@cs2d/client` build (Vite → `packages/client/dist/`) then `@cs2d/server` build (`tsc -p tsconfig.json`).
+- Build: `npm run build` runs `npm run typecheck` (all packages), then the `@cs2d/client` build (Vite → `packages/client/dist/`). The server has no build step: it runs its source through `tsx`, which is a runtime dependency.
 - Prod (single-server): `npm start` serves the built client from `packages/client/dist/` and the game/ws API on :8090. No Vite needed.
 - Tests: `npm test` runs Vitest for shared + server + client. `npm run test:coverage` is the same with coverage.
 - Integration: `npm run test:integration` runs the scripts below.
@@ -32,21 +32,22 @@
 
 - CI (`.github/workflows/test.yml`, Node 24) installs with `npm ci --ignore-scripts`. It skips the esbuild postinstall on purpose.
 - CI then runs `test:coverage`, `typecheck` (all packages, tests included) and `test:integration`.
-- After that, CI builds server and client and runs `test:smoke`.
+- After that, CI builds the client and runs `test:smoke`.
 - `SONAR_TOKEN` is set only on the token check and scan steps, never job-wide.
 - The Sonar scan runs only if the token is set, so PRs from forks skip it.
 - The job has a 15-minute timeout. A new push to a PR cancels its older run.
 - CI also runs `test:site` and `build:site` (the static landing page in `site/`, plain Node, no deps).
 - Landing page (`.github/workflows/pages.yml`): pushes to `main` touching `site/**` or `README.md` deploy `site/dist` to GitHub Pages. The controls table is generated from README's `## Controls` table, and the build fails if that table disappears.
 - Render (`render.yaml`, free tier):
-  - `buildCommand` is `npm ci --include=dev && npm run build`, which differs from the CI install.
+  - `buildCommand` is `npm ci --include=dev --ignore-scripts && npm run build`.
+  - The build needs the dev deps (Vite, TypeScript). The runtime does not.
   - `startCommand` runs `node --import tsx packages/server/src/index.ts` directly.
   - npm does not pass SIGTERM on, and the graceful shutdown in `server/src/shutdown.ts` needs it.
   - `healthCheckPath: /rooms`.
   - Render deploys `main` only after GitHub checks pass (`autoDeployTrigger: checksPass`).
   - Free sleeps after 15m idle, so the first request after idle can be slow.
 - Single-server prod: server must be able to serve files from `packages/client/dist/` (built client). In dev, run server and Vite client separately.
-- Coverage reports consumed by Sonar: `packages/*/coverage/lcov.info`. Sonar excludes `**/test/**`, `scripts/**`, `**/vite.config.ts`, `**/vitest.config.ts`.
+- Coverage reports consumed by Sonar: `packages/*/coverage/lcov.info`. Sonar excludes `**/test/**`, `scripts/**`, `site/**`, `**/vite.config.ts`, `**/vitest.config.ts`.
 
 ## Cursor Cloud specific instructions
 - Cloud Agent `install` / `start` live in `.cursor/` (`install.sh` installs Node 24 into `/usr/local/bin` and runs `npm ci --ignore-scripts`; `start.sh` launches `dev:server` and Vite on `:8090` / `:5173` in tmux). Ensure `PATH` prefers `/usr/local/bin` so Node 24 wins over the image default.

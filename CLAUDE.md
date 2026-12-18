@@ -6,14 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-Node `>=24.15.0 <25`, npm workspaces (`@cs2d/shared`, `@cs2d/server`, `@cs2d/client`).
+Node `>=24.15.0 <25` (`.nvmrc`; `.npmrc` sets `engine-strict`, so `npm install` fails on other versions), npm workspaces (`@cs2d/shared`, `@cs2d/server`, `@cs2d/client`).
 
 ```bash
 npm install
 npm run dev:server        # tsx watch, http + ws on :8090
 npm run dev:client        # Vite on :5173 (open this one in the browser)
-npm run build             # client (Vite → packages/client/dist) then server (tsc)
-npm start                 # single process: serves built client + game API on :8090
+npm run build             # typecheck, then client (Vite → packages/client/dist); the server has no build step
+npm start                 # single process via tsx (a runtime dep): serves built client + game API on :8090 (README covers changing the port)
 
 npm test                  # vitest in shared, server, client (in that order)
 npm run test:coverage     # same, with lcov for Sonar
