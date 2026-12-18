@@ -71,6 +71,7 @@ export const MOLOTOV_DURATION = 7;
 export const MOLOTOV_RADIUS = 70;
 export const MOLOTOV_DPS = 40;
 export const GRENADE_THROW_SPEED = 500;
+export const GRENADE_THROW_COOLDOWN = 0.5; // seconds between throws
 export const GRENADE_FRICTION = 0.55; // velocity kept per bounce
 export const GRENADE_DRAG = 1.4; // per-second exponential drag
 export const MAX_FLASH_CARRY = 2;

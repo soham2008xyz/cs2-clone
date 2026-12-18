@@ -23,6 +23,11 @@ export function getMap(name: string): CompiledMap {
   return c;
 }
 
+/** Player-facing name for a map ("Dust II"); falls back to the id for maps this build does not know. */
+export function mapDisplayName(name: string): string {
+  return defs.get(name)?.displayName ?? name;
+}
+
 export function listMaps(): string[] {
   return [...defs.keys()];
 }

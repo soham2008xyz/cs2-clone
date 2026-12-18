@@ -32,6 +32,9 @@ interface RoomInternals {
   afterRoundEnd(): void;
 }
 
+/** switchSlot's draw delay: a grenade drawn this many ticks ago can be thrown. */
+const DRAW_TICKS = Math.round(0.25 * TICK_RATE);
+
 const guts = (r: Room): RoomInternals => r as unknown as RoomInternals;
 const step = (r: Room, n = 1): void => {
   for (let i = 0; i < n; i++) guts(r).step();
@@ -223,7 +226,7 @@ describe('utility friendly fire & attribution', () => {
 
     thrower.nades = ['he'];
     send(thrower.id, 0, { w: 4 });
-    step(room, 1);
+    step(room, DRAW_TICKS); // the room makes a fresh grenade draw wait
     send(thrower.id, BTN.ATTACK);
     step(room, 1);
 
@@ -483,7 +486,7 @@ describe('gameplay features', () => {
 
     t.nades = ['smoke', 'flash', 'he'];
     send(t.id, 0, { w: 4 }); // draw the grenade slot (no rotation)
-    step(room, 1);
+    step(room, DRAW_TICKS); // the room makes a fresh grenade draw wait
     expect(t.nades).toEqual(['smoke', 'flash', 'he']);
 
     send(t.id, 0, { w: 4 }); // already on slot 4: cycle
@@ -494,6 +497,49 @@ describe('gameplay features', () => {
     step(room, 1);
     expect([...guts(room).activeNades.values()][0]?.kind).toBe('flash');
     expect(t.nades).toEqual(['he', 'smoke']);
+  });
+
+  it('a burst of queued inputs throws at most one grenade per tick (#138)', () => {
+    const { room, send } = liveRoom();
+    const t = room.addPlayer(null, 'T1', 'T');
+    room.addPlayer(null, 'CT1', 'CT');
+    stepUntil(room, () => room.phase === 'live');
+
+    t.nades = ['he', 'flash', 'flash', 'smoke'];
+    send(t.id, 0, { w: 4 });
+    step(room, TICK_RATE); // grenade fully drawn
+    for (let i = 0; i < 4; i++) {
+      send(t.id, 0, { w: 4 });
+      send(t.id, BTN.ATTACK);
+    }
+    step(room, 1);
+
+    expect(guts(room).activeNades.size).toBe(1);
+    expect(t.nades).toHaveLength(3);
+  });
+
+  it('a fresh grenade draw delays the throw, and throws are spaced by a cooldown', () => {
+    const { room, send } = liveRoom();
+    const t = room.addPlayer(null, 'T1', 'T');
+    room.addPlayer(null, 'CT1', 'CT');
+    stepUntil(room, () => room.phase === 'live');
+
+    t.nades = ['flash', 'flash'];
+    send(t.id, BTN.ATTACK, { w: 4 }); // switch and throw in one input
+    step(room, 1);
+    expect(guts(room).activeNades.size).toBe(0);
+
+    step(room, TICK_RATE);
+    send(t.id, 0);
+    send(t.id, BTN.ATTACK);
+    step(room, 1);
+    expect(guts(room).activeNades.size).toBe(1);
+
+    send(t.id, 0); // next tick: fresh press, but still on cooldown
+    step(room, 1);
+    send(t.id, BTN.ATTACK);
+    step(room, 1);
+    expect(t.nades).toEqual(['flash']);
   });
 
   it('a survivor with no pistol keeps their primary and gets a fresh pistol next round', () => {
@@ -545,7 +591,7 @@ describe('gameplay features', () => {
     t.pos = { x: 150, y: 150 };
     t.nades = ['smoke'];
     send(t.id, 0, { w: 4 });
-    step(room, 1);
+    step(room, DRAW_TICKS); // the room makes a fresh grenade draw wait
     send(t.id, BTN.ATTACK); // thrown rightward across open ground
     step(room, 1);
 
@@ -564,7 +610,7 @@ describe('gameplay features', () => {
     t.pos = { x: 64, y: 150 }; // one tile from the west wall
     t.nades = ['molotov'];
     send(t.id, 0, { w: 4 });
-    step(room, 1);
+    step(room, DRAW_TICKS); // the room makes a fresh grenade draw wait
     send(t.id, BTN.ATTACK, { a: Math.PI }); // hurl it straight at the wall
     step(room, 1);
 

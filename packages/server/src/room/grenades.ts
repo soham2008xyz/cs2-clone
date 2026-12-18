@@ -6,6 +6,7 @@ import {
   FRIENDLY_FIRE,
   fromAngle,
   getGrenade,
+  GRENADE_THROW_COOLDOWN,
   GRENADE_THROW_SPEED,
   HE_ARMOR_PENETRATION,
   hasLineOfSight,
@@ -39,6 +40,9 @@ const FIRE_MAX_AIR_SEC = 2;
 export function throwGrenade(room: Room, p: PlayerConn, input: InputMsg): void {
   if (room.phase === 'freeze') return;
   if ((p.prevButtons & BTN.ATTACK) !== 0) return; // one throw per fresh press
+  // Tick-based, like gun fire: covers the draw delay set by switchSlot and the
+  // gap between throws, so a burst of queued inputs can't empty the belt at once.
+  if (room.tick < p.nextShotTick) return;
   const next = p.nades.shift();
   if (next === undefined) return;
   const kind = next as GrenadeKind;
@@ -48,6 +52,7 @@ export function throwGrenade(room: Room, p: PlayerConn, input: InputMsg): void {
   const id = room.nextNadeId++;
   room.activeNades.set(id, { id, kind, pos: { ...p.pos }, vel, fuseTick: room.tick + sec(def.fuse), bornTick: room.tick, ownerId: p.id, ownerTeam: p.team });
   room.emit({ e: 'nade_throw', kind, x: p.pos.x, y: p.pos.y }, undefined, p.id);
+  p.nextShotTick = room.tick + sec(GRENADE_THROW_COOLDOWN);
 
   if (p.nades.length === 0) p.activeSlot = p.primary ? 1 : 2;
 }
