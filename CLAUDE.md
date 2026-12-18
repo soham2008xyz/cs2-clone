@@ -51,7 +51,7 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 
 1. **Client → server** (`shared/src/net/protocol.ts`). JSON messages, with a `t` discriminator and short keys to keep them small. `InputMsg` carries:
    - `s`, a sequence number
-   - `b`, the held buttons as a bitmask (the `BTN` flags in `protocol.ts`)
+   - `b`, the held buttons as a bitmask (the button flags in `protocol.ts`)
    - `a`, the aim angle
    - `k`, the latest server tick the client has seen
 2. **Server tick** (`Room.step()` in `server/src/room.ts`, 60Hz):
@@ -72,7 +72,7 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 ### Server (`packages/server`)
 
 - `app.ts` (`startServer`, started by the thin `index.ts`) is plain `node:http` plus `ws`.
-  - `/rooms` lists rooms (Render's health check uses it) and creates one on a POST request.
+  - `/rooms` lists rooms (Render's health check uses it) and creates a room when a client posts to it.
   - A websocket upgrade names its room in the query string: `?room=` plus the room code.
   - Every other path gets the built client. Unknown paths get `index.html`, so client-side routes work.
 - `RoomManager` creates and reaps `Room`s, which have 4-letter codes.
