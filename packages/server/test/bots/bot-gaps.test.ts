@@ -1,9 +1,11 @@
 // Bot behaviours that the structural smoke tests in bot.test.ts do not reach.
-// Like that file, these pin Math.random so site picks and aim jitter are deterministic.
+// Like that file, these pin Math.random so site picks and aim jitter are deterministic,
+// and pin the room seed so shot spread is too (a random seed let a bot kill the human in some runs).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dist, MapBuilder, registerMap, TILE_SIZE, type Vec2 } from '@cs2d/shared';
 import { Room } from '../../src/room.js';
 
+const SEED = 1;
 const FAST = { freeze: 0.05, round: 20, bomb: 1, plant: 0.1, defuse: 0.2, defuseKit: 0.1, roundEnd: 0.1 };
 
 interface Internals {
@@ -42,7 +44,7 @@ afterEach(() => {
 });
 
 function live(map: string, botTeam: 'T' | 'CT' = 'T') {
-  const room = new Room(map, FAST);
+  const room = new Room(map, FAST, undefined, undefined, 0, SEED);
   const bot = room.addBot(botTeam, 'hard');
   const human = room.addPlayer(null, 'Human', botTeam === 'T' ? 'CT' : 'T');
   stepUntil(room, () => room.phase === 'live');
