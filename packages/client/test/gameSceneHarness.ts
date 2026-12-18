@@ -99,10 +99,10 @@ export function useUpdateScene(Ctor: new () => unknown, sfx: Pick<Mock, 'mockCle
     scene.set(new Ctor() as unknown as GameInternals);
     created.length = 0;
     const factory = fakeFactory(created);
-    textures.clear();
+    textures.clear(); // NOSONAR S4158: test files fill this exported set
     sampled.clear();
     g.add = factory.add;
-    g.textures = { exists: (key) => textures.has(key) };
+    g.textures = { exists: (key) => textures.has(key) }; // NOSONAR S4158: test files fill this exported set
     g.time = { now: 1000, delayedCall: vi.fn() };
     g.tweens = { add: vi.fn() };
     g.cameras = { main: fakeObject({ getWorldPoint: (x: number, y: number) => ({ x, y }) }) };
