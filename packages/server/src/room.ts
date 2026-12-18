@@ -307,19 +307,28 @@ export class Room {
   /** Phase transitions driven by time (and, in warmup, by both teams being present). */
   private advancePhase(): void {
     if (this.phase === 'waiting') {
-      if (players.teamPlayers(this, 'T').length > 0 && players.teamPlayers(this, 'CT').length > 0) {
-        startMatch(this);
-      }
-    } else if (this.phase === 'freeze' && this.tick >= this.phaseEndTick && !players.teamAwaitingReconnect(this)) {
-      this.phase = 'live';
-      this.liveStartTick = this.tick;
-      markAfkCandidates(this);
-      this.phaseEndTick = this.tick + sec(this.times.round);
-    } else if (this.phase === 'round_end' && this.tick >= this.phaseEndTick) {
+      if (this.bothTeamsPresent()) startMatch(this);
+      return;
+    }
+    if (this.tick < this.phaseEndTick) return; // live and planted end through checkWinConditions
+    if (this.phase === 'freeze') {
+      if (!players.teamAwaitingReconnect(this)) this.goLive();
+    } else if (this.phase === 'round_end') {
       this.afterRoundEnd();
-    } else if (this.phase === 'match_end' && this.tick >= this.phaseEndTick) {
+    } else if (this.phase === 'match_end') {
       resetToWarmup(this);
     }
+  }
+
+  private bothTeamsPresent(): boolean {
+    return players.teamPlayers(this, 'T').length > 0 && players.teamPlayers(this, 'CT').length > 0;
+  }
+
+  private goLive(): void {
+    this.phase = 'live';
+    this.liveStartTick = this.tick;
+    markAfkCandidates(this);
+    this.phaseEndTick = this.tick + sec(this.times.round);
   }
 
   private guardAbandonedMatch(): void {
@@ -330,15 +339,27 @@ export class Room {
   }
 
   private updatePlayer(p: PlayerConn, canMove: boolean): void {
-    if (this.phase === 'waiting' && !p.alive && p.respawnTick > 0 && this.tick >= p.respawnTick) {
-      this.warmupRespawn(p);
-    }
+    if (this.warmupRespawnDue(p)) this.warmupRespawn(p);
 
     if (p.reloadEndTick > 0 && this.tick >= p.reloadEndTick) {
       p.reloadEndTick = 0;
       finishReload(p);
     }
 
+    this.applyQueuedInputs(p, canMove);
+
+    if (p.hasBomb) this.bomb.pos = p.pos;
+
+    const w = activeWeapon(p);
+    if (w.spreadDecay > 0) p.bloom = Math.max(0, p.bloom - w.spreadDecay * TICK_DT);
+  }
+
+  /** Warmup only: a dead player whose respawn timer ran out. */
+  private warmupRespawnDue(p: PlayerConn): boolean {
+    return this.phase === 'waiting' && !p.alive && p.respawnTick > 0 && this.tick >= p.respawnTick;
+  }
+
+  private applyQueuedInputs(p: PlayerConn, canMove: boolean): void {
     const queue = p.inputQueue;
     p.inputQueue = [];
     // No banking while movement is off (freeze, dead), or a client could stockpile a burst for the thaw.
@@ -349,11 +370,6 @@ export class Room {
       if (mayMove) p.moveCredit--;
       this.applyInput(p, input, canMove && mayMove);
     }
-
-    if (p.hasBomb) this.bomb.pos = p.pos;
-
-    const w = activeWeapon(p);
-    if (w.spreadDecay > 0) p.bloom = Math.max(0, p.bloom - w.spreadDecay * TICK_DT);
   }
 
   private warmupRespawn(p: PlayerConn): void {
