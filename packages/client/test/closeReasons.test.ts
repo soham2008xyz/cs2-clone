@@ -14,6 +14,10 @@ describe('closeMessage', () => {
     expect(closeMessage(4003, 'room full')).toBe('room full');
   });
 
+  it('maps 4010 to a reload hint for an outdated client', () => {
+    expect(closeMessage(4010, 'protocol mismatch')).toBe('this room needs a newer client, reload the page');
+  });
+
   it('maps 4009 to an idle kick message', () => {
     expect(closeMessage(4009, 'afk')).toBe('kicked for being idle');
   });

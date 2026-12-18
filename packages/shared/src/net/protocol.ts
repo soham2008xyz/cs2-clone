@@ -28,6 +28,7 @@ export interface JoinMsg {
   name: string;
   team?: TeamId; // omit = auto-balance
   rt?: string; // resume token from an earlier `welcome`: reclaims that slot if it is still held
+  pv?: number; // client's PROTOCOL_VERSION; absent from clients older than the field, which speak version 1
 }
 
 export interface BuyMsg {
@@ -258,9 +259,11 @@ function validateInput(v: Record<string, unknown>): InputMsg | null {
 function validateJoin(v: Record<string, unknown>): JoinMsg | null {
   if (!isStr(v.name, MAX_NAME_LEN) || (v.team !== undefined && !isTeam(v.team))) return null;
   if (v.rt !== undefined && !isStr(v.rt, MAX_RESUME_TOKEN_LEN)) return null;
+  if (v.pv !== undefined && !isIntIn(v.pv, 0)) return null;
   const msg: JoinMsg = { t: 'join', name: v.name };
   if (v.team !== undefined) msg.team = v.team;
   if (v.rt !== undefined) msg.rt = v.rt;
+  if (v.pv !== undefined) msg.pv = v.pv;
   return msg;
 }
 
