@@ -37,7 +37,8 @@
 - CI has three jobs:
   - `test` runs `test:coverage`, `typecheck` (all packages, tests included) and `lint`.
   - `test` then builds the client and runs `test:smoke`.
-  - `test` also runs `test:site` and `build:site` (the static landing page in `site/`, plain Node, no deps).
+  - `test` also tests the landing page (`site/`, plain Node, no deps) with `test:site`.
+  - `test` builds the landing page with `build:site`.
   - `test` uploads the lcov files as the `coverage` artifact.
   - `integration` runs `test:integration` on its own runner, beside `test`.
   - `sonar` waits for `test`, downloads `coverage` and runs the SonarCloud scan, beside `integration`.
