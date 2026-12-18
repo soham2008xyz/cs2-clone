@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { listMaps, parseClientMsg, type ClientMsg, type JoinMsg, type TeamId } from '@cs2d/shared';
+import { listMaps, parseClientMsg, PROTOCOL_VERSION, type ClientMsg, type JoinMsg, type TeamId } from '@cs2d/shared';
 import { createRoomResponse } from './createRoom.js';
 import { ConnectionLimiter } from './connectionLimits.js';
 import { KeyedRateLimiter } from './rateLimit.js';
@@ -183,6 +183,11 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
 
     /** A valid `rt` reclaims a held slot; otherwise this is a fresh player (if there is room). */
     const join = (msg: JoinMsg): void => {
+      // Refuse before touching the room: a client that would leave on `welcome` must not take a slot or a bot's place.
+      if ((msg.pv ?? 1) !== PROTOCOL_VERSION) {
+        ws.close(4010, 'protocol mismatch');
+        return;
+      }
       const resumed = msg.rt ? room.resumePlayer(ws, msg.rt) : null;
       if (resumed) {
         playerId = resumed.id;

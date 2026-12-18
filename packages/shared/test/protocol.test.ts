@@ -21,6 +21,12 @@ describe('validateClientMsg', () => {
       expect(validateClientMsg({ t: 'join', name: 'a', team: 'X' })).toBeNull();
       expect(validateClientMsg({ t: 'join', name: 'a', team: null })).toBeNull();
     });
+    it('keeps an integer protocol version and rejects any other pv', () => {
+      expect(validateClientMsg({ t: 'join', name: 'a', pv: 2 })).toEqual({ t: 'join', name: 'a', pv: 2 });
+      for (const pv of [1.5, '1', null, Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+        expect(validateClientMsg({ t: 'join', name: 'a', pv })).toBeNull();
+      }
+    });
   });
 
   describe('input', () => {

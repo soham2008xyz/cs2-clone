@@ -1,4 +1,4 @@
-import type { JoinMsg } from '@cs2d/shared';
+import { PROTOCOL_VERSION, type JoinMsg } from '@cs2d/shared';
 import type { SessionConfig } from '../session.js';
 
 /** Waits before each retry of a dropped connection; its length is the retry budget. */
@@ -11,6 +11,7 @@ const FINAL_CLOSE_CODES = new Set([
   4003, // room full
   4004, // room not found
   4009, // kicked as AFK; rejoining would take the slot right back
+  4010, // protocol mismatch: only a page reload fetches a client the server accepts
   1008, // rate limit exceeded
 ]);
 
@@ -30,7 +31,7 @@ export function reconnectDelay(attempt: number): number | null {
  * held slot (same id, team, money, K/D) instead of seating a fresh player.
  */
 export function joinMessage(identity: Pick<SessionConfig, 'name' | 'team'>, rt?: string): JoinMsg {
-  const msg: JoinMsg = { t: 'join', name: identity.name, team: identity.team };
+  const msg: JoinMsg = { t: 'join', name: identity.name, team: identity.team, pv: PROTOCOL_VERSION };
   if (rt) msg.rt = rt;
   return msg;
 }

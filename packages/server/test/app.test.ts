@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { MAX_PLAYERS_PER_ROOM, type ServerMsg } from '@cs2d/shared';
+import { MAX_PLAYERS_PER_ROOM, PROTOCOL_VERSION, type ServerMsg } from '@cs2d/shared';
 import { startServer, type ServerHandle } from '../src/app.js';
 
 let server: ServerHandle;
@@ -257,6 +257,32 @@ describe('WebSocket', () => {
     await c.opened;
     c.send({ t: 'join', name: 'late' });
     expect((await c.closed).code).toBe(4003);
+  });
+
+  it('closes 4010 for a join with another protocol version and admits nothing (#193)', async () => {
+    const code = await createRoom();
+    const { room } = server.manager.get(code)!;
+    room.addPlayer(null, 'A', 'T');
+    room.fillBots(5);
+    const before = [...room.players.values()].map((p) => [p.id, p.name, p.team, p.ws === null]);
+    const c = connect(code);
+    await c.opened;
+    c.send({ t: 'join', name: 'Old', pv: PROTOCOL_VERSION + 1 });
+    expect((await c.closed).code).toBe(4010);
+    expect([...room.players.values()].map((p) => [p.id, p.name, p.team, p.ws === null])).toEqual(before);
+    expect(c.msgs).toEqual([]);
+  });
+
+  it('admits a join with the current protocol version, or none at all as version 1 (#193)', async () => {
+    const code = await createRoom();
+    const { room } = server.manager.get(code)!;
+    const current = connect(code);
+    const legacy = connect(code);
+    await Promise.all([current.opened, legacy.opened]);
+    current.send({ t: 'join', name: 'New', pv: PROTOCOL_VERSION });
+    legacy.send({ t: 'join', name: 'Legacy' });
+    await Promise.all([current.next('welcome'), legacy.next('welcome')]);
+    expect([...room.players.values()].map((p) => p.name).sort()).toEqual(['Legacy', 'New']);
   });
 
   it('seats a joining human in place of a bot when bots fill the room (#129)', async () => {

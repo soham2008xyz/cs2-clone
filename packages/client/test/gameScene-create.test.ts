@@ -256,7 +256,7 @@ describe('GameScene.create — connection lifecycle', () => {
   it('joins with the session identity once connected and starts pinging', async () => {
     s.create();
     connectDeferred.resolve();
-    await vi.waitFor(() => expect(s.conn.send).toHaveBeenCalledWith({ t: 'join', name: 'Me', team: 'T' }));
+    await vi.waitFor(() => expect(s.conn.send).toHaveBeenCalledWith({ t: 'join', name: 'Me', team: 'T', pv: PROTOCOL_VERSION }));
     expect(s.conn.send).toHaveBeenCalledTimes(1);
 
     const cfg = (s.time.addEvent as Mock).mock.calls[0][0] as { delay: number; loop: boolean; callback: () => void };
@@ -341,7 +341,7 @@ describe('GameScene.create — welcome', () => {
       expect(m.get('cs2d:rt:ABCD')).toBe('tok-1');
       s.create();
       connectDeferred.resolve();
-      await vi.waitFor(() => expect(s.conn.send).toHaveBeenCalledWith({ t: 'join', name: 'Me', team: 'T', rt: 'tok-1' }));
+      await vi.waitFor(() => expect(s.conn.send).toHaveBeenCalledWith({ t: 'join', name: 'Me', team: 'T', pv: PROTOCOL_VERSION, rt: 'tok-1' }));
     } finally {
       vi.unstubAllGlobals();
     }
@@ -630,7 +630,7 @@ describe('GameScene — reconnect on a dropped connection', () => {
     retry();
     expect(s.conn.connect).toHaveBeenCalledTimes(2);
     expect(s.conn.connect).toHaveBeenLastCalledWith('ws://h?room=ABCD');
-    await vi.waitFor(() => expect(s.conn.send).toHaveBeenCalledWith({ t: 'join', name: 'Me', team: 'T' }));
+    await vi.waitFor(() => expect(s.conn.send).toHaveBeenCalledWith({ t: 'join', name: 'Me', team: 'T', pv: PROTOCOL_VERSION }));
   });
 
   it('does not ask for bots again when it rejoins', async () => {

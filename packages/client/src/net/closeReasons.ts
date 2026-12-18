@@ -5,6 +5,7 @@ const CLOSE_MESSAGES: Record<number, string> = {
   4003: 'room full',
   4004: 'room not found',
   4009: 'kicked for being idle',
+  4010: 'this room needs a newer client, reload the page',
 };
 
 /** Browser-generated codes: no server involved. */
