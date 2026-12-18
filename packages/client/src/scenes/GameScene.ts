@@ -742,7 +742,9 @@ export class GameScene extends Phaser.Scene {
     }
     const [bx, by, planted] = this.match.bomb;
     this.bombSprite.setVisible(true).setPosition(bx, by);
-    if (planted !== 1) {
+    // only a ticking bomb blinks and beeps: after a T elimination win the bomb stays planted
+    // through round_end, and `end` is then the round-end countdown, not the fuse
+    if (planted !== 1 || this.match.ph !== 'planted') {
       this.bombSprite.clearTint();
       return;
     }

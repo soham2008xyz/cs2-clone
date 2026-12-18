@@ -295,6 +295,7 @@ async function main() {
 
   A.switchSlot(4);
   await waitFor('A on grenade slot', () => A.me?.slot === 4);
+  await sleep(300); // the server holds the throw for the 0.25s draw delay
   A.aimAt(A.pos.x + 200, A.pos.y);
 
   await A.pulseAttack();

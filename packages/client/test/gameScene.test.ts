@@ -285,6 +285,14 @@ describe('GameScene.update — bomb', () => {
     g.update(0, 0); // same instant: no second beep yet
     expect(sfx).not.toHaveBeenCalled();
   });
+
+  it('silences a planted bomb once the round has ended (#140)', () => {
+    // Ts won by elimination: bomb still planted, `end` is now the short round-end countdown
+    g.match = { ph: 'round_end', end: 5 * 60, rn: 1, st: 1, sct: 0, bomb: [50, 60, 1] };
+    g.update(0, 0);
+    expect(g.bombSprite).toMatchObject({ visible: true, x: 50, y: 60, tint: undefined });
+    expect(sfx).not.toHaveBeenCalledWith('bomb_beep', expect.anything(), expect.anything());
+  });
 });
 
 describe('GameScene.update — ground items, grenades, zones', () => {

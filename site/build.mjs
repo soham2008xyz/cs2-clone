@@ -173,12 +173,32 @@ export function parseControls(readme) {
       continue;
     }
     inTable = true;
-    const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+    const cells = line
+      .trim()
+      .replace(/^\|/, '')
+      .replace(/(?<!\\)\|$/, '')
+      .split(/(?<!\\)\|/)
+      .map((c) => c.trim().replaceAll('\\|', '|'));
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue; // separator row
     rows.push(cells);
   }
   if (rows.length < 2) throw new Error('README.md "## Controls" table is empty');
   return rows.slice(1).map(([key = '', action = '']) => [key, action]); // drop the header row
+}
+
+/**
+ * Escapes HTML, then renders the inline markdown a table cell is likely to hold:
+ * `code` spans and **bold**. Anything else stays as plain text.
+ */
+export function renderInline(s) {
+  return s
+    .split(/(`[^`]+`)/)
+    .map((part) =>
+      /^`[^`]+`$/.test(part)
+        ? `<code>${escapeHtml(part.slice(1, -1))}</code>`
+        : escapeHtml(part).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, '<strong>$1</strong>'),
+    )
+    .join('');
 }
 
 /** "1 / 2 / 3" → three <kbd>s; a trailing "(hold)" stays plain text. */
@@ -196,18 +216,19 @@ export function renderKey(key) {
 
 export function renderControls(rows) {
   return rows
-    .map(([key, action]) => `                <tr><td>${renderKey(key)}</td><td>${escapeHtml(action)}</td></tr>`)
+    .map(([key, action]) => `                <tr><td>${renderKey(key)}</td><td>${renderInline(action)}</td></tr>`)
     .join('\n');
 }
 
 export function renderPage(template, { gameUrl, repoUrl, siteUrl, controls, analytics = '', privacy = '' }) {
   const out = template
-    .replace(/^\{\{ANALYTICS\}\}\n?/m, analytics ? `${analytics}\n` : '')
-    .replace(/^\{\{PRIVACY\}\}\n?/m, privacy ? `${privacy}\n` : '')
-    .replaceAll('{{SITE_URL}}', escapeHtml(siteUrl))
-    .replaceAll('{{GAME_URL}}', escapeHtml(gameUrl))
-    .replaceAll('{{REPO_URL}}', escapeHtml(repoUrl))
-    .replaceAll('{{CONTROLS}}', controls);
+    // Function replacers: a string replacement would treat $&, $' and $$ in the values as patterns.
+    .replace(/^\{\{ANALYTICS\}\}\n?/m, () => (analytics ? `${analytics}\n` : ''))
+    .replace(/^\{\{PRIVACY\}\}\n?/m, () => (privacy ? `${privacy}\n` : ''))
+    .replaceAll('{{SITE_URL}}', () => escapeHtml(siteUrl))
+    .replaceAll('{{GAME_URL}}', () => escapeHtml(gameUrl))
+    .replaceAll('{{REPO_URL}}', () => escapeHtml(repoUrl))
+    .replaceAll('{{CONTROLS}}', () => controls);
   const left = /\{\{[A-Z_]+\}\}/.exec(out);
   if (left) throw new Error(`unfilled placeholder ${left[0]} in index.html`);
   return out;

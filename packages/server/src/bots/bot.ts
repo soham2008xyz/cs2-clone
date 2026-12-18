@@ -301,7 +301,8 @@ export class BotController {
    * Throw a carried smoke/flash at a matching map anchor for the site we're
    * executing toward. The room always throws the front grenade, so when the
    * wanted one sits further back, draw grenades and press 4 again (which
-   * cycles them) until it's in front. Null to pass.
+   * cycles them) until it's in front. Then hold it while the room's draw
+   * delay runs (ATTACK is ignored until p.nextShotTick) and throw. Null to pass.
    */
   private utilityThrow(room: Room, p: PlayerConn, tick: number): TickDecision | null {
     if (room.phase !== 'live' || this.throwsThisRound >= MAX_THROWS_PER_ROUND) return null;
@@ -310,11 +311,11 @@ export class BotController {
     const spot = this.throwSpot(room, p);
     if (!spot) return null;
     const aim = Math.atan2(spot.pos.y - p.pos.y, spot.pos.x - p.pos.x);
-    if (p.nades[0] !== spot.kind) return { buttons: 0, aim, switchSlot: 4 }; // draw, then cycle
+    if (p.activeSlot !== 4 || p.nades[0] !== spot.kind) return { buttons: 0, aim, switchSlot: 4 }; // draw, then cycle
+    if (room.tick < p.nextShotTick) return { buttons: 0, aim };
     this.throwsThisRound++;
     this.lastThrowTick = tick;
-    // drawing and throwing resolve in the same input; pressing 4 while holding one would cycle instead
-    return { buttons: BTN.ATTACK, aim, switchSlot: p.activeSlot === 4 ? undefined : 4 };
+    return { buttons: BTN.ATTACK, aim };
   }
 
   /** First in-range, visible anchor for this site whose grenade kind the bot carries, or null. */
@@ -327,6 +328,7 @@ export class BotController {
     }
     return null;
   }
+
 
   private computeGoal(room: Room, p: PlayerConn, tick: number): Vec2 | null {
     const map = room.map;
