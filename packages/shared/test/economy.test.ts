@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { roundPayout, type LossStreaks } from '../src/sim/economy.js';
-import { LOSS_BONUS } from '../src/constants.js';
+import { lateJoinMoney, roundPayout, type LossStreaks } from '../src/sim/economy.js';
+import { LOSS_BONUS, MAX_MONEY, START_MONEY } from '../src/constants.js';
 
 describe('loss-bonus streak cap (#139)', () => {
   it('caps the counter at the top of the ladder, so wins after a long losing run lower the next bonus', () => {
@@ -28,5 +28,20 @@ describe('loss-bonus streak cap (#139)', () => {
         expect(s[team]).toBeLessThanOrEqual(LOSS_BONUS.length);
       }
     }
+  });
+});
+
+describe('lateJoinMoney (#152)', () => {
+  it('gives the teammates\' average money', () => {
+    expect(lateJoinMoney([4000, 6000])).toBe(5000);
+  });
+  it('never goes below START_MONEY', () => {
+    expect(lateJoinMoney([0, 100])).toBe(START_MONEY);
+  });
+  it('gives START_MONEY to the first player on a team', () => {
+    expect(lateJoinMoney([])).toBe(START_MONEY);
+  });
+  it('never goes above MAX_MONEY', () => {
+    expect(lateJoinMoney([MAX_MONEY, MAX_MONEY])).toBe(MAX_MONEY);
   });
 });
