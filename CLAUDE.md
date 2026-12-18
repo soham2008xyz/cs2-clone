@@ -17,7 +17,7 @@ npm start                 # single process via tsx (a runtime dep): serves built
 
 npm test                  # vitest in shared, server, client (in that order)
 npm run test:coverage     # same, with lcov for Sonar
-npm run test:integration  # scripts/integration-{round,bots,malformed}.mjs (spawn a real server on a free port)
+npm run test:integration  # scripts/integration-{round,bots,malformed}.mjs at once (each spawns a real server on a free port)
 npm run test:smoke        # after a build: the server serves index.html and its bundle
 npm run typecheck             # tsc --noEmit over src + test in all three packages
 npm run lint                  # ESLint (eslint.config.mjs), the rules Codacy runs
