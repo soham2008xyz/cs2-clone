@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WebSocket } from 'ws';
-import { BTN, DRAW_TIME, getWeapon, loadoutFromSelf, TICK_RATE, type SnapshotMsg } from '@cs2d/shared';
+import { BTN, DRAW_TIME, fireIntervalTicks, getWeapon, loadoutFromSelf, TICK_RATE, type SnapshotMsg } from '@cs2d/shared';
 import { Room } from '../src/room.js';
 // The client predictor only depends on @cs2d/shared, so the server suite can run it against a real Room.
 import { Predictor } from '../../client/src/net/prediction.js';
@@ -122,6 +122,31 @@ describe('client prediction follows the server throw timing (#149)', () => {
     run(ticks(4, (i) => ({ b: MOVE | (i % 2 === 0 ? BTN.ATTACK : 0) }))); // presses inside the delay: no throw
     expect(p.nades).toHaveLength(2);
     expect(predictor.loadout.nades).toBe(2);
+    expectSamePos();
+  });
+});
+
+describe('client prediction follows the fire delay across a switch (#188)', () => {
+  it('holds a throw after a knife swing until the swing interval is over', () => {
+    const { p, predictor, sync, run, expectSamePos } = armedRoom();
+    p.nades = ['flash'];
+    p.activeSlot = 3;
+    sync();
+    const swing = fireIntervalTicks(getWeapon('knife'));
+    const draw = Math.round(DRAW_TIME * TICK_RATE);
+    const early = draw + 4; // past the draw delay, inside the swing interval
+    expect(early).toBeLessThan(swing);
+    // 0 = swing, 1 = release and switch to slot 4, `early` = attack the server ignores
+    run(ticks(early + 2, (i) => ({ b: MOVE | (i === 0 || i === early ? BTN.ATTACK : 0), w: i === 1 ? 4 : undefined })));
+    expect(p.nades).toEqual(['flash']);
+    expect(predictor.loadout).toMatchObject({ slot: 4, nades: 1 });
+    expectSamePos();
+
+    // a fresh press once the swing interval is over throws, and the AK comes back out
+    run(ticks(swing, (i) => ({ b: MOVE | (i === swing - 3 ? BTN.ATTACK : 0) })));
+    expect(p.nades).toEqual([]);
+    expect(p.activeSlot).toBe(1);
+    expect(predictor.loadout).toMatchObject({ slot: 1, nades: 0 });
     expectSamePos();
   });
 });
