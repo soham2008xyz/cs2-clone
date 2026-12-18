@@ -25,6 +25,7 @@ export function spawnServer({ env = {}, timeoutMs = 60000 } = {}) {
   const tail = [];
   let exit = null;
   let stdoutBuf = '';
+  let ready = false;
   const kill = () => {
     proc.kill();
     // don't leave a lingering process holding the port
@@ -42,11 +43,12 @@ export function spawnServer({ env = {}, timeoutMs = 60000 } = {}) {
       tail.push(s);
       if (tail.length > 40) tail.shift();
       if (tag === 'srv-err' || process.env.VERBOSE) process.stdout.write(`[${tag}] ${s}`);
-      if (tag !== 'srv' || stdoutBuf === null) return;
+      if (tag !== 'srv' || ready) return;
       stdoutBuf += s;
       const m = READY.exec(stdoutBuf);
       if (!m) return;
-      stdoutBuf = null;
+      ready = true;
+      stdoutBuf = '';
       clearTimeout(timer);
       resolve({ proc, port: Number(m[1]), tail, exited: () => exit, kill });
     };
@@ -54,7 +56,7 @@ export function spawnServer({ env = {}, timeoutMs = 60000 } = {}) {
     proc.stderr.on('data', record('srv-err'));
     proc.on('exit', (code, signal) => {
       exit = { code, signal };
-      if (stdoutBuf === null) return;
+      if (ready) return;
       clearTimeout(timer);
       reject(new Error(`server exited before ready (code ${code}, signal ${signal})\n${tail.join('')}`));
     });
