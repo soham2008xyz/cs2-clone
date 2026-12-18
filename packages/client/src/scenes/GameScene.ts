@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import {
   BTN,
   getMap,
-  getWeapon,
+  listMaps,
   GRENADES,
   PFLAG,
   TICK_MS,
@@ -39,6 +39,7 @@ import { initPause, teardownPause } from '../pause.js';
 
 /** How long the disconnect message stays up before the player returns to the menu. */
 const SESSION_END_DELAY_MS = 3000;
+const UNKNOWN_MAP_MESSAGE = 'This room needs a newer client — reload the page';
 /** Close code the browser reports when a socket drops without a close frame. */
 const ABNORMAL_CLOSE = 1006;
 
@@ -132,6 +133,11 @@ export class GameScene extends Phaser.Scene {
     this.attackLatched = false;
     this.paused = false;
     this.reconnectAttempt = 0;
+    if (!listMaps().includes(session.map)) {
+      // a server built after this page loaded can host a map we don't ship
+      this.game.events.emit('session:end', UNKNOWN_MAP_MESSAGE);
+      return;
+    }
     this.map = getMap(session.map);
     this.predictor = new Predictor(this.map);
     renderMap(this, this.map);
@@ -281,7 +287,14 @@ export class GameScene extends Phaser.Scene {
           match: this.match,
         });
       }
-      for (const ev of msg.ev ?? []) this.handleEvent(ev);
+      for (const ev of msg.ev ?? []) {
+        // a single event this build can't handle must not drop the rest of the batch
+        try {
+          this.handleEvent(ev);
+        } catch (err) {
+          console.warn(`[net] skipped event ${String(ev.e)}:`, err);
+        }
+      }
     };
     this.conn.onClose = (code, reason) => {
       this.onConnectionLost(code, reason);
@@ -471,7 +484,8 @@ export class GameScene extends Phaser.Scene {
 
   private onShot(ev: Extract<GameEvent, { e: 'shot' }>): void {
     this.tracers.push({ x: ev.x, y: ev.y, tx: ev.tx, ty: ev.ty, until: this.time.now + 70 });
-    const cls = getWeapon(ev.w).cls;
+    // a newer server can send a weapon this build doesn't know: sound it as a rifle
+    const cls = WEAPONS[ev.w]?.cls ?? 'rifle';
     sfx(`shot_${cls}`, { x: ev.x, y: ev.y }, this.listener);
     if (cls === 'knife' || !this.textures.exists('muzzle')) return;
     const ang = Math.atan2(ev.ty - ev.y, ev.tx - ev.x);
@@ -664,7 +678,7 @@ export class GameScene extends Phaser.Scene {
       this.accumulator -= TICK_MS;
       const aim = this.pointerAim();
       const buttons = this.pollButtons();
-      const mobility = this.me ? getWeapon(this.me.weapon).mobility : 1;
+      const mobility = (this.me && WEAPONS[this.me.weapon]?.mobility) ?? 1;
       const canMove = this.alive && this.match?.ph !== 'freeze';
       const input = this.predictor.buildInput(buttons, aim, this.lastServerTick, this.pendingSlot, this.alive || this.spectateTarget < 0 || this.spectateTarget === this.myId ? undefined : this.spectateTarget);
       this.pendingSlot = undefined;

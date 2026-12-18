@@ -473,6 +473,47 @@ describe('GameScene.create — snapshots', () => {
   });
 });
 
+describe('GameScene.create — version skew', () => {
+  it('skips an event that throws and still handles the rest of the batch', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      s.create();
+      s.conn.onWelcome({ t: 'welcome', id: 1, map: 'testarena', tick: 0 });
+      s.predictor.reconcile = vi.fn();
+      const real = s.handleEvent.bind(s);
+      s.handleEvent = vi.fn((ev: GameEvent) => {
+        if (ev.e === 'defused') throw new Error('boom');
+        real(ev);
+      });
+      s.conn.onSnapshot(snap({ ev: [{ e: 'defused' }, { e: 'match_end', winner: 'CT' }] }, [self(100, 100)]));
+      expect(s.game.events.payloads('hud:matchend')).toHaveLength(1);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('plays a shot from a weapon this build does not know, then handles match_end', () => {
+    s.create();
+    s.conn.onWelcome({ t: 'welcome', id: 1, map: 'testarena', tick: 0 });
+    s.predictor.reconcile = vi.fn();
+    const evs = [
+      { e: 'shot', id: 2, x: 0, y: 0, tx: 10, ty: 0, w: 'railgun' },
+      { e: 'match_end', winner: 'CT' },
+    ] as unknown as GameEvent[];
+    s.conn.onSnapshot(snap({ ev: evs }, [self(100, 100)]));
+    expect(sfx).toHaveBeenCalledWith('shot_rifle', { x: 0, y: 0 }, expect.anything());
+    expect(s.game.events.payloads('hud:matchend')).toHaveLength(1);
+  });
+
+  it('sends the player back to the menu with a reload hint for a map this build does not know', () => {
+    session.map = 'nuke2099';
+    expect(() => s.create()).not.toThrow();
+    expect(s.game.events.payloads('session:end')).toEqual([['This room needs a newer client — reload the page']]);
+    expect(s.conn.connect).not.toHaveBeenCalled();
+  });
+});
+
 describe('GameScene — reconnect on a dropped connection', () => {
   const lastDelayed = (): [number, () => void] => (s.time.delayedCall as Mock).mock.calls.at(-1) as [number, () => void];
   let joinField: { value: string };

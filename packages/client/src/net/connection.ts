@@ -52,14 +52,24 @@ export class Connection {
       };
       this.ws.onclose = (ev) => this.onClose(ev.code, ev.reason);
       this.ws.onmessage = (ev) => {
-        const msg = decode<ServerMsg>(ev.data as string);
-        if (msg.t === 's') this.onSnapshot(msg);
-        else if (msg.t === 'welcome') this.onWelcome(msg);
-        else if (msg.t === 'roster') this.onRoster(msg);
-        else if (msg.t === 'chat') this.onChat(msg);
-        else if (msg.t === 'pong') this.onPong(msg);
+        // one bad frame (or a handler choking on a newer server's data) must not
+        // take the socket's message loop down with it
+        try {
+          this.dispatch(decode<ServerMsg | null>(ev.data as string));
+        } catch (err) {
+          console.warn('[net] dropped a server frame:', err);
+        }
       };
     });
+  }
+
+  private dispatch(msg: ServerMsg | null): void {
+    if (typeof msg !== 'object' || msg === null) throw new Error('frame is not a message object');
+    if (msg.t === 's') this.onSnapshot(msg);
+    else if (msg.t === 'welcome') this.onWelcome(msg);
+    else if (msg.t === 'roster') this.onRoster(msg);
+    else if (msg.t === 'chat') this.onChat(msg);
+    else if (msg.t === 'pong') this.onPong(msg);
   }
 
   send(msg: ClientMsg): void {

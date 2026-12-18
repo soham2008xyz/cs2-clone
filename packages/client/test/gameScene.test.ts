@@ -151,6 +151,12 @@ describe('GameScene.update — input', () => {
     expect(input.b).toBe(BTN.UP | BTN.WALK | BTN.ATTACK);
   });
 
+  it('keeps sending inputs while holding a weapon this build does not know', () => {
+    g.me = { ammo: 1, reserve: 0, armor: 0, money: 0, slot: 1, weapon: 'railgun', reload: 0 } as never;
+    g.update(0, TICK_MS);
+    expect(g.conn.send).toHaveBeenCalledTimes(1);
+  });
+
   it('sends no buttons while the chat box is open', () => {
     g.chatOpen = true;
     g.keys.D.isDown = true;
