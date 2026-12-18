@@ -23,7 +23,7 @@ describe('server messages pass validateServerMsg', () => {
     const kinds = new Set(sent.map((m) => (m as { t: string }).t));
     expect(kinds).toEqual(new Set(['welcome', 's', 'roster', 'chat']));
     // the optional parts showed up, so the check covered them too
-    const snaps = sent.filter((m) => (m as { t: string }).t === 's') as Array<Record<string, unknown[] | undefined>>;
+    const snaps = sent.filter((m) => (m as { t: string }).t === 's') as Record<string, unknown[] | undefined>[];
     for (const key of ['m', 'me', 'ev', 'g']) expect(snaps.some((m) => m[key] !== undefined), key).toBe(true);
     expect(snaps.some((m) => (m.ev ?? []).length > 0)).toBe(true);
   });

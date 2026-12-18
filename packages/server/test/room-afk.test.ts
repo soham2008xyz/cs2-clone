@@ -14,7 +14,7 @@ const stepUntil = (r: Room, cond: () => boolean, cap = 2000): void => {
 
 /** A socket that records close() calls instead of closing. */
 function fakeWs() {
-  const closes: Array<{ code?: number; reason?: string }> = [];
+  const closes: { code?: number; reason?: string }[] = [];
   const ws = { send: () => {}, close: (code?: number, reason?: string) => closes.push({ code, reason }) };
   return { closes, ws: ws as unknown as WebSocket };
 }

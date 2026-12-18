@@ -2,12 +2,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
-  games: [] as Array<{
+  games: [] as {
     config: Record<string, unknown>;
     destroy: ReturnType<typeof vi.fn>;
     handlers: Record<string, (...a: unknown[]) => void>;
     events: { once: (e: string, fn: (...a: unknown[]) => void) => void };
-  }>,
+  }[],
   startCb: null as null | (() => void),
 }));
 
@@ -52,7 +52,7 @@ describe('main', () => {
     expect(display('menu')).toBe('none');
     expect(display('game')).toBe('block');
     expect(state.games).toHaveLength(1);
-    const cfg = state.games[0].config as { parent: string; scene: Array<{ name: string }>; scale: { mode: number } };
+    const cfg = state.games[0].config as { parent: string; scene: { name: string }[]; scale: { mode: number } };
     expect(cfg.parent).toBe('game');
     expect(cfg.scale.mode).toBe(3);
     expect(cfg.scene.map((s) => s.name)).toEqual(['Boot', 'Game', 'Hud']);

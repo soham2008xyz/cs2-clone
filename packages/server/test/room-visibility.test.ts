@@ -19,7 +19,7 @@ const step = (r: Room, n = 1): void => {
   for (let i = 0; i < n; i++) guts(r).step();
 };
 
-type Rec = { msgs: SnapshotMsg[]; ws: WebSocket };
+interface Rec { msgs: SnapshotMsg[]; ws: WebSocket }
 function fakeWs(): Rec {
   const msgs: SnapshotMsg[] = [];
   const ws = {

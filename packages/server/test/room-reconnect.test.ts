@@ -18,8 +18,8 @@ const step = (r: Room, n = 1): void => {
   for (let i = 0; i < n; i++) guts(r).step();
 };
 
-function fakeWs(): { msgs: Array<Record<string, unknown>>; ws: WebSocket; closed: number[] } {
-  const msgs: Array<Record<string, unknown>> = [];
+function fakeWs(): { msgs: Record<string, unknown>[]; ws: WebSocket; closed: number[] } {
+  const msgs: Record<string, unknown>[] = [];
   const closed: number[] = [];
   const ws = {
     send: (raw: string) => msgs.push(JSON.parse(raw)),

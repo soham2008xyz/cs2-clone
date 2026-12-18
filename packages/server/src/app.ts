@@ -75,6 +75,7 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
 }
 
 function serveClient(clientDist: string, req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- clientDist comes from server options, not a request
   if (!existsSync(clientDist)) {
     res.writeHead(200, { 'content-type': 'application/json', ...cors });
     res.end(JSON.stringify({ ok: true, maps: listMaps(), note: 'client not built — run: npm run build' }));

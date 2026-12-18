@@ -72,7 +72,7 @@ interface GameInternals {
   groundItems: GroundItem[];
   nades: NadeSnap[];
   zones: ZoneSnap[];
-  tracers: Array<{ x: number; y: number; tx: number; ty: number; until: number }>;
+  tracers: { x: number; y: number; tx: number; ty: number; until: number }[];
   itemSprites: Map<number, FakeObject>;
   nadeSprites: Map<number, FakeObject>;
   smokeClouds: Map<number, FakeObject[]>;
@@ -94,7 +94,7 @@ let created: FakeObject[];
 let sampled: Map<number, RemoteState>;
 let textures: Set<string>;
 
-function roster(...entries: Array<[number, string, TeamId]>): RosterEntry[] {
+function roster(...entries: [number, string, TeamId][]): RosterEntry[] {
   return entries.map(([id, name, team]) => ({ id, name, team, k: 0, d: 0 }));
 }
 
@@ -601,7 +601,7 @@ describe('GameScene.handleEvent — match flow and effects', () => {
     expect(banners()[0].text).toBe('THE BOMB HAS EXPLODED');
     expect(sfx).toHaveBeenCalledWith('c4_explosion');
     // the tween callbacks clean up the effect objects
-    for (const [cfg] of g.tweens.add.mock.calls as Array<[{ onComplete: () => void }]>) cfg.onComplete();
+    for (const [cfg] of g.tweens.add.mock.calls as [{ onComplete: () => void }][]) cfg.onComplete();
     expect(created.filter((o) => o.factory === 'circle' || o.factory === 'image').every((o) => o.destroyed)).toBe(true);
   });
 
@@ -636,7 +636,7 @@ describe('GameScene.handleEvent — match flow and effects', () => {
   ] as const)('match won by %s is announced and the scoreboard gets the roster', (winner, text) => {
     g.handleEvent({ e: 'match_end', winner });
     expect(banners()[0].text).toBe(text);
-    const [[payload]] = g.game.events.payloads('hud:matchend') as Array<[{ winner: TeamId; roster: RosterEntry[] }]>;
+    const [[payload]] = g.game.events.payloads('hud:matchend') as [{ winner: TeamId; roster: RosterEntry[] }][];
     expect(payload.winner).toBe(winner);
     expect(payload.roster).toHaveLength(3);
   });
@@ -705,7 +705,7 @@ describe('GameScene.handleEvent — hidden tab', () => {
     g.handleEvent({ e: 'flash_pop', x: 5, y: 6 });
     expect(g.tweens.add).not.toHaveBeenCalled();
     expect(created).toHaveLength(0);
-    const [[banner]] = g.game.events.payloads('hud:banner') as Array<[{ text: string }]>;
+    const [[banner]] = g.game.events.payloads('hud:banner') as [{ text: string }][];
     expect(banner.text).toBe('THE BOMB HAS EXPLODED'); // game state still reaches the HUD
   });
 });

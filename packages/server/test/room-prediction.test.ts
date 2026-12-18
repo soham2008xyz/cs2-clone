@@ -9,12 +9,12 @@ const FAST = { freeze: 0.05, round: 5, bomb: 1, plant: 0.1, defuse: 0.2, defuseK
 
 const step = (r: Room): void => (r as unknown as { step(): void }).step();
 
-function fakeWs(): { msgs: Array<Record<string, unknown>>; ws: WebSocket } {
-  const msgs: Array<Record<string, unknown>> = [];
+function fakeWs(): { msgs: Record<string, unknown>[]; ws: WebSocket } {
+  const msgs: Record<string, unknown>[] = [];
   return { msgs, ws: { send: (raw: string) => msgs.push(JSON.parse(raw)) } as unknown as WebSocket };
 }
 
-const lastSnapshot = (msgs: Array<Record<string, unknown>>): SnapshotMsg =>
+const lastSnapshot = (msgs: Record<string, unknown>[]): SnapshotMsg =>
   msgs.filter((m): m is Record<string, unknown> & SnapshotMsg => m.t === 's').at(-1)!;
 
 /** A live room with a T holding an AK (and the default pistol), plus a predictor synced to the server. */
@@ -39,7 +39,7 @@ function armedRoom() {
     return snap;
   };
   /** Feed the same inputs to the predictor and the room, one per server tick. */
-  const run = (inputs: Array<{ b: number; w?: number }>): void => {
+  const run = (inputs: { b: number; w?: number }[]): void => {
     for (const { b, w } of inputs) {
       const input = predictor.buildInput(b, 0, room.tick, w);
       predictor.applyLocal(input, true);

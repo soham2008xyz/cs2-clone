@@ -23,7 +23,7 @@ const stepUntil = (r: Room, cond: () => boolean, cap = 800): void => {
 const tile = (x: number, y = 4.5): Vec2 => ({ x: x * TILE_SIZE, y: y * TILE_SIZE });
 
 /** Long corridor; which sites exist is chosen per test. */
-function corridor(name: string, sites: Array<'A' | 'B'>, spots: Array<{ kind: 'smoke' | 'flash'; site: 'A' | 'B'; tx: number; ty: number }> = []): string {
+function corridor(name: string, sites: ('A' | 'B')[], spots: { kind: 'smoke' | 'flash'; site: 'A' | 'B'; tx: number; ty: number }[] = []): string {
   const b = new MapBuilder(60, 8);
   b.carve(1, 1, 58, 6);
   if (sites.includes('A')) b.site('A', 5, 3, 3, 3);
@@ -92,10 +92,10 @@ describe('bot goals', () => {
 
 describe('bot sightings', () => {
   it.each([
-    ['both sites exist: nearest wins', ['A', 'B'] as Array<'A' | 'B'>, 53, 'B'],
-    ['both sites exist, other side', ['A', 'B'] as Array<'A' | 'B'>, 7, 'A'],
-    ['only site A exists', ['A'] as Array<'A' | 'B'>, 53, 'A'],
-    ['only site B exists', ['B'] as Array<'A' | 'B'>, 7, 'B'],
+    ['both sites exist: nearest wins', ['A', 'B'] as ('A' | 'B')[], 53, 'B'],
+    ['both sites exist, other side', ['A', 'B'] as ('A' | 'B')[], 7, 'A'],
+    ['only site A exists', ['A'] as ('A' | 'B')[], 53, 'A'],
+    ['only site B exists', ['B'] as ('A' | 'B')[], 7, 'B'],
   ])('a CT that sees the bomb carrier reports the nearest site (%s)', (_name, sites, carrierTile, expected) => {
     const map = corridor(`bot-gaps-intel-${sites.join('')}-${carrierTile}`, sites);
     const { room, bot, human } = live(map, 'CT');

@@ -94,7 +94,7 @@ describe('smoothPath', () => {
   it.each(['mirage', 'inferno'])("never shortcuts a corner closer than the player's body radius on %s", (name) => {
     // regression: a single thin LOS ray let smoothing skim wall corners, pinning bots
     const map = getMap(name);
-    const routes: Array<[Vec2, Vec2]> = [
+    const routes: [Vec2, Vec2][] = [
       [map.spawns.T[0], map.siteCenters.A!],
       [map.spawns.T[0], map.siteCenters.B!],
       [map.spawns.CT[0], map.siteCenters.A!],

@@ -16,7 +16,7 @@ const step = (r: Room, n: number): void => {
 
 /** A socket whose send-queue size the test controls. */
 function slowWs() {
-  const msgs: Array<Record<string, unknown>> = [];
+  const msgs: Record<string, unknown>[] = [];
   const ws = { bufferedAmount: 0, send: (raw: string) => msgs.push(JSON.parse(raw)), terminate: () => {} };
   const snaps = () => msgs.filter((m): m is Record<string, unknown> & SnapshotMsg => m.t === 's');
   return { ws, msgs, snaps, socket: ws as unknown as WebSocket };

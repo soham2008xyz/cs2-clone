@@ -143,6 +143,7 @@ export function initPrivacyControl(id: string | null, win: Window = window): voi
 
 /** The standard gtag() shim. gtag.js reads the real `arguments` object from dataLayer, not an array. */
 function gtag(...args: unknown[]): void {
+  // eslint-disable-next-line prefer-rest-params -- gtag.js needs the arguments object itself (see above)
   if (args.length > 0 && !paused) dataLayer?.push(arguments);
 }
 

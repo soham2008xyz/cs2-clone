@@ -73,7 +73,7 @@ describe('economy', () => {
 
   it('winner streak decrements instead of resetting (CS2)', () => {
     // CT has lost 4 in a row, then wins one, then loses again
-    let streaks = { T: 0, CT: 4 };
+    const streaks = { T: 0, CT: 4 };
     const win = roundPayout('bomb_defused', streaks, false);
     expect(win.winner).toBe('CT');
     expect(win.winnerMoney).toBe(3500);

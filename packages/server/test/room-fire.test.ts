@@ -25,18 +25,18 @@ function liveRoom(): Room {
 }
 
 /** Fake websocket that records every server message (for event assertions). */
-function fakeWs(): { msgs: Array<Record<string, unknown>>; ws: WebSocket } {
-  const msgs: Array<Record<string, unknown>> = [];
+function fakeWs(): { msgs: Record<string, unknown>[]; ws: WebSocket } {
+  const msgs: Record<string, unknown>[] = [];
   return { msgs, ws: { send: (raw: string) => msgs.push(JSON.parse(raw)) } as unknown as WebSocket };
 }
 
-const eventTypes = (rec: { msgs: Array<Record<string, unknown>> }): string[] =>
+const eventTypes = (rec: { msgs: Record<string, unknown>[] }): string[] =>
   rec.msgs
     .filter((m): m is Record<string, unknown> & SnapshotMsg => m.t === 's')
     .flatMap((m) => m.ev ?? [])
     .map((e: GameEvent) => e.e);
 
-const shotCount = (rec: { msgs: Array<Record<string, unknown>> }): number =>
+const shotCount = (rec: { msgs: Record<string, unknown>[] }): number =>
   eventTypes(rec).filter((e) => e === 'shot').length;
 
 /**

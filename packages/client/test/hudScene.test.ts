@@ -27,7 +27,7 @@ interface HudInternals {
   progressBar: FakeObject;
   buyPanel: FakeObject;
   buyOpen: boolean;
-  killfeed: Array<{ text: FakeObject; until: number }>;
+  killfeed: { text: FakeObject; until: number }[];
   create(): void;
 }
 

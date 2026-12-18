@@ -33,7 +33,7 @@ npm test -w @cs2d/shared -- -t "name substring"
 npm run test:watch -w @cs2d/shared    # watch mode (shared only)
 ```
 
-There is no linter or formatter script. Only `.editorconfig` applies.
+There is no lint or format script, and ESLint is not installed. `eslint.config.mjs` holds the rules Codacy runs on each PR; its header says how to run it locally (typescript-eslint does not yet support TypeScript 7, so it needs a separate install). `.editorconfig` covers formatting.
 
 Other scripts:
 
