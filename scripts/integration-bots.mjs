@@ -60,28 +60,24 @@ async function main() {
   if (!maps?.length) return fail('no maps to test');
   for (const m of maps) if (!registered.includes(m)) return fail(`map ${m} is not registered (${registered.join(', ')})`);
 
-  const results = await Promise.allSettled(maps.map((map) => playMap(map)));
-  let failed = false;
-  results.forEach((r, i) => {
-    console.log(`\n— ${maps[i]} —`);
-    if (r.status === 'fulfilled') return console.log(r.value.join('\n'));
-    failed = true;
-    console.log(r.reason.log.join('\n'));
-    console.error(`✗ ${maps[i]}: ${r.reason.cause?.stack ?? r.reason.cause}`);
-  });
-  if (failed) return fail('bot match failed on at least one map (see above)');
+  const results = await Promise.all(maps.map((map) => playMap(map)));
+  for (const { map, log, error } of results) {
+    console.log(`\n— ${map} —\n${log.join('\n')}`);
+    if (error) console.error(`✗ ${map}: ${error.stack ?? error}`);
+  }
+  if (results.some((r) => r.error)) return fail('bot match failed on at least one map (see above)');
   console.log(`\nALL BOT INTEGRATION CHECKS PASSED (${maps.join(', ')})`);
   cleanup();
 }
 
-/** Plays one bot match on MAP; resolves with its log lines, rejects with { log, cause }. */
-async function playMap(MAP) {
+/** Plays one bot match; never rejects: resolves with its log lines and the error, if any. */
+async function playMap(map) {
   const log = [];
   try {
-    await runMatch(MAP, log);
-    return log;
-  } catch (cause) {
-    throw { log, cause };
+    await runMatch(map, log);
+    return { map, log, error: null };
+  } catch (error) {
+    return { map, log, error };
   }
 }
 

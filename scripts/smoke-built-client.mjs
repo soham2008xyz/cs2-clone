@@ -1,59 +1,58 @@
 // Smoke test for the production single-server setup: after `npm run build`,
 // the server must serve the built index.html and every script it points at.
 //   npm run build && node scripts/smoke-built-client.mjs
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { spawnServer } from './lib/spawn-server.mjs';
 
-const DIST_INDEX = fileURLToPath(new URL('../packages/client/dist/index.html', import.meta.url));
+const BUNDLE = /^\/assets\/[^/]+\.js$/;
+const typeOf = (res) => res.headers.get('content-type') ?? '';
 
-let srv;
-const fail = (msg) => {
-  console.error(`✗ FAIL: ${msg}`);
-  srv?.kill();
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
-
-async function main() {
-  if (!existsSync(DIST_INDEX)) return fail('packages/client/dist/index.html is missing: run `npm run build` first');
-  srv = await spawnServer();
-  const base = `http://localhost:${srv.port}`;
-
-  const page = await fetch(`${base}/`);
-  const type = page.headers.get('content-type') ?? '';
-  if (!page.ok) return fail(`GET / returned ${page.status}`);
-  if (!type.startsWith('text/html')) return fail(`GET / content-type is ${type || '(none)'}, not text/html`);
-  const html = await page.text();
-  ok(`GET / served HTML (${html.length} bytes)`);
-
-  const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]).filter((src) => src.startsWith('/'));
-  const bundles = scripts.filter((src) => /^\/assets\/[^/]+\.js$/.test(src));
-  if (bundles.length === 0) return fail(`index.html points at no /assets/*.js bundle (scripts: ${scripts.join(', ') || 'none'})`);
-
-  for (const src of scripts) {
-    const res = await fetch(`${base}${src}`);
-    const ct = res.headers.get('content-type') ?? '';
-    const body = await res.text();
-    if (!res.ok) return fail(`GET ${src} returned ${res.status}`);
-    if (!ct.startsWith('text/javascript')) return fail(`GET ${src} content-type is ${ct || '(none)'}`);
-    if (body.length === 0) return fail(`GET ${src} is empty`);
-    ok(`GET ${src} served JavaScript (${body.length} bytes)`);
-  }
-
-  // an unknown path falls back to the app shell, not a 404 (SPA routing)
-  const fallback = await fetch(`${base}/some/client/route`);
-  if (!fallback.ok || !(fallback.headers.get('content-type') ?? '').startsWith('text/html')) {
-    return fail(`SPA fallback returned ${fallback.status} ${fallback.headers.get('content-type')}`);
-  }
-  ok('unknown path falls back to index.html');
-
-  console.log('\nBUILT CLIENT SMOKE TEST PASSED');
-  srv.kill();
+/** GET / must return the app page; returns its markup. */
+async function checkPage(base) {
+  const res = await fetch(`${base}/`);
+  if (!res.ok) throw new Error(`GET / returned ${res.status}`);
+  // without packages/client/dist the server answers / with a JSON note instead
+  if (typeOf(res).startsWith('application/json')) throw new Error('client is not built: run `npm run build` first');
+  if (!typeOf(res).startsWith('text/html')) throw new Error(`GET / content-type is ${typeOf(res) || '(none)'}`);
+  const markup = await res.text();
+  console.log(`✓ GET / served the page (${markup.length} bytes)`);
+  return markup;
 }
 
+/** Every same-origin script the page loads must be served, and one must be an /assets/*.js bundle. */
+async function checkScripts(base, markup) {
+  const scripts = [...markup.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]).filter((src) => src.startsWith('/'));
+  if (!scripts.some((src) => BUNDLE.test(src))) {
+    throw new Error(`index.html points at no /assets/*.js bundle (scripts: ${scripts.join(', ') || 'none'})`);
+  }
+  for (const src of scripts) {
+    const res = await fetch(`${base}${src}`);
+    const size = (await res.text()).length;
+    if (!res.ok) throw new Error(`GET ${src} returned ${res.status}`);
+    if (!typeOf(res).startsWith('text/javascript')) throw new Error(`GET ${src} content-type is ${typeOf(res) || '(none)'}`);
+    if (size === 0) throw new Error(`GET ${src} is empty`);
+    console.log(`✓ GET ${src} served JavaScript (${size} bytes)`);
+  }
+}
+
+/** An unknown path falls back to the app shell, not a 404 (SPA routing). */
+async function checkFallback(base) {
+  const res = await fetch(`${base}/some/client/route`);
+  if (!res.ok || !typeOf(res).startsWith('text/html')) throw new Error(`SPA fallback returned ${res.status} ${typeOf(res)}`);
+  console.log('✓ unknown path falls back to index.html');
+}
+
+const srv = await spawnServer().catch((e) => {
+  console.error(`✗ FAIL: ${e.message}`);
+  process.exit(1);
+});
+const base = `http://localhost:${srv.port}`;
 try {
-  await main();
+  await checkScripts(base, await checkPage(base));
+  await checkFallback(base);
+  console.log('\nBUILT CLIENT SMOKE TEST PASSED');
 } catch (e) {
-  fail(e?.stack ?? String(e));
+  console.error(`✗ FAIL: ${e.message}`);
+  process.exitCode = 1;
+} finally {
+  srv.kill();
 }

@@ -11,7 +11,11 @@
 - Dev: `npm run dev:server` (:8090 ws/http), `npm run dev:client` (:5173). Open the client in browser.
 - Build: `npm run build` runs `@cs2d/client` build (Vite → `packages/client/dist/`) then `@cs2d/server` build (`tsc -p tsconfig.json`).
 - Prod (single-server): `npm start` serves the built client from `packages/client/dist/` and the game/ws API on :8090. No Vite needed.
-- Tests: `npm test` runs Vitest for shared + server + client. `npm run test:coverage` same. `npm run test:integration` runs `scripts/integration-round.mjs` (2-client round/economy/utility e2e) `scripts/integration-bots.mjs` (5v5 bot-vs-bot on every menu map at once; `CS2D_ITEST_MAP=mirage,inferno` narrows it) and `scripts/integration-malformed.mjs`. `npm run test:smoke` checks that the server serves the built client (run `npm run build` first).
+- Tests: `npm test` runs Vitest for shared + server + client. `npm run test:coverage` same. `npm run test:integration` runs three scripts:
+  - `scripts/integration-round.mjs`: 2-client round/economy/utility e2e.
+  - `scripts/integration-bots.mjs`: 5v5 bot-vs-bot on every menu map at once. `CS2D_ITEST_MAP=mirage,inferno` narrows it.
+  - `scripts/integration-malformed.mjs`: bad client input must not crash the server.
+- Smoke: `npm run test:smoke` checks that the server serves the built client (run `npm run build` first).
 - Typecheck (src + tests, all packages): `npm run typecheck`.
 
 ## Architecture details (high signal)
@@ -22,7 +26,9 @@
 - Client prediction/interpolation in `packages/client/src/net/` (prediction.ts, interpolation.ts). Fog/vision handled on client render.
 
 ## Build, CI, deploy quirks
-- CI (`.github/workflows/test.yml`, Node 24): `npm ci --ignore-scripts` (esbuild postinstall skipped intentionally), runs `test:coverage`, `typecheck` (all packages, tests included), `test:integration`, builds server then client, then `test:smoke`. `SONAR_TOKEN` is set only on the token check and scan steps, never job-wide; the scan runs only if the token is set (PRs from forks skip). The job has a 15-minute timeout, and a new push to a PR cancels its older run.
+- CI (`.github/workflows/test.yml`, Node 24): `npm ci --ignore-scripts` (esbuild postinstall skipped intentionally), runs `test:coverage`, `typecheck` (all packages, tests included) and `test:integration`. It then builds server and client and runs `test:smoke`.
+- `SONAR_TOKEN` is set only on the token check and scan steps, never job-wide. The scan runs only if the token is set (PRs from forks skip).
+- The job has a 15-minute timeout. A new push to a PR cancels its older run.
 - CI also runs `test:site` and `build:site` (the static landing page in `site/`, plain Node, no deps).
 - Landing page (`.github/workflows/pages.yml`): pushes to `main` touching `site/**` or `README.md` deploy `site/dist` to GitHub Pages. The controls table is generated from README's `## Controls` table, and the build fails if that table disappears.
 - Render (`render.yaml`, free tier):
