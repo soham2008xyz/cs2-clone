@@ -4,6 +4,7 @@ import {
   DEFAULT_PISTOL,
   encode,
   getWeapon,
+  lateJoinMoney,
   MAX_HP,
   MAX_PLAYERS_PER_ROOM,
   START_MONEY,
@@ -84,13 +85,10 @@ function pickTeam(room: Room, balance: boolean, requested?: TeamId): TeamId {
   return autoTeam(room, balance);
 }
 
-/** Late joiners start with their team's average money, never below START_MONEY. */
+/** Warmup joiners get START_MONEY (startMatch resets it anyway); later ones see lateJoinMoney. */
 function joinMoney(room: Room, team: TeamId): number {
   if (room.phase === 'waiting') return START_MONEY;
-  const mates = teamPlayers(room, team);
-  if (mates.length === 0) return START_MONEY;
-  const avg = mates.reduce((sum, p) => sum + p.money, 0) / mates.length;
-  return Math.max(START_MONEY, Math.round(avg));
+  return lateJoinMoney(teamPlayers(room, team).map((p) => p.money));
 }
 
 export function spawnPos(room: Room, team: TeamId, index: number): Vec2 {

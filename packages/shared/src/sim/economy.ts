@@ -6,6 +6,7 @@ import {
   REWARD_WIN_ELIMINATION,
   REWARD_WIN_EXPLODE,
   REWARD_WIN_TIME,
+  START_MONEY,
 } from '../constants.js';
 import type { TeamId } from '../map/types.js';
 
@@ -30,6 +31,16 @@ export const winReward = (reason: RoundEndReason): number => {
 /** CS2 loss bonus for a team currently on `streak` consecutive losses (1-based). */
 export const lossBonus = (streak: number): number =>
   LOSS_BONUS[Math.max(0, Math.min(LOSS_BONUS.length - 1, streak - 1))];
+
+/**
+ * Starting money for a player who joins after warmup: the average of their teammates'
+ * money, never below START_MONEY (nor above MAX_MONEY). Empty team: START_MONEY.
+ */
+export const lateJoinMoney = (teammateMoney: readonly number[]): number => {
+  if (teammateMoney.length === 0) return START_MONEY;
+  const avg = teammateMoney.reduce((sum, m) => sum + m, 0) / teammateMoney.length;
+  return clampMoney(Math.max(START_MONEY, Math.round(avg)));
+};
 
 export const clampMoney = (m: number): number => Number.isFinite(m) ? Math.max(0, Math.min(MAX_MONEY, m)) : 0;
 
