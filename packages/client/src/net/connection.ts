@@ -23,6 +23,8 @@ export class ConnectTimeoutError extends Error {
 const SERVER_MSG_TYPES: ReadonlySet<string> = new Set(['s', 'welcome', 'roster', 'chat', 'pong']);
 
 /** A message handler; its tuple lists the arguments. */
+// a parameter name in a function type is never 'used': the base rule misreads it
+// eslint-disable-next-line no-unused-vars
 type Handler<A extends unknown[]> = (...args: A) => void;
 /** Default handler: a message nobody listens for is dropped. */
 const ignore = (): void => undefined;
