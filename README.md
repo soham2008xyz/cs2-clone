@@ -133,6 +133,7 @@ Setting any of the last six to 0 turns it off.
 | 1 / 2 / 3 / 4 | Primary / secondary / knife / grenade |
 | B | Buy menu (freezetime or first 20s of a round, inside your buy zone) |
 | M | Mute sound (remembered between visits) |
+| - / = | Volume down / up (remembered between visits) |
 | Tab (hold) | Scoreboard |
 | Space | Cycle spectate target after death |
 | [ / ] | Join T / CT (lobby only, before the match starts) |

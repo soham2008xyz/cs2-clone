@@ -35,6 +35,8 @@ const KILLFEED_TOP = 30;
 const KILLFEED_LINE = 18;
 /** How long the "why you can't buy" line stays up. */
 const BUY_HINT_MS = 1800;
+/** How long the volume level stays up after a change. */
+const VOLUME_HINT_MS = 1500;
 
 /** Screen-fixed UI. Listens to game-level events emitted by GameScene. */
 export class HudScene extends Phaser.Scene {
@@ -70,6 +72,8 @@ export class HudScene extends Phaser.Scene {
   private buyHint!: Phaser.GameObjects.Text;
   private buyHintUntil = 0;
   private muteText!: Phaser.GameObjects.Text;
+  private volumeText!: Phaser.GameObjects.Text;
+  private volumeUntil = 0;
 
   constructor() {
     super('Hud');
@@ -99,6 +103,7 @@ export class HudScene extends Phaser.Scene {
     this.pingText = this.add.text(0, 0, '', { ...style, fontSize: '11px', color: '#888888' }).setOrigin(1, 0);
     this.buyHint = this.add.text(0, 0, '', { ...style, fontSize: '15px', color: '#ff9b7a' }).setOrigin(0.5).setShadow(1, 1, '#000', 2).setVisible(false);
     this.muteText = this.add.text(16, 10, 'MUTED [M]', { ...style, fontSize: '12px', color: '#ff9b7a' }).setShadow(1, 1, '#000', 2).setVisible(isMuted());
+    this.volumeText = this.add.text(16, 26, '', { ...style, fontSize: '12px', color: '#dddddd' }).setShadow(1, 1, '#000', 2).setVisible(false);
     this.teamHintText = this.add
       .text(0, 0, '[ = Join T    ] = Join CT', { ...style, fontSize: '13px', color: '#cccccc' })
       .setOrigin(0.5)
@@ -132,6 +137,7 @@ export class HudScene extends Phaser.Scene {
     this.game.events.on('hud:matchend', this.onMatchEnd, this);
     this.game.events.on('chat:toggle', this.onChatToggle, this);
     this.game.events.on('hud:mute', this.onMute, this);
+    this.game.events.on('hud:volume', this.onVolume, this);
     // Phaser re-emits window blur; a Tab held while alt-tabbing away never sends its keyup
     this.game.events.on('blur', this.onBlur, this);
     this.events.once('shutdown', () => {
@@ -146,6 +152,7 @@ export class HudScene extends Phaser.Scene {
       this.game.events.off('hud:matchend', this.onMatchEnd, this);
       this.game.events.off('chat:toggle', this.onChatToggle, this);
       this.game.events.off('hud:mute', this.onMute, this);
+      this.game.events.off('hud:volume', this.onVolume, this);
       this.game.events.off('blur', this.onBlur, this);
     });
 
@@ -275,6 +282,12 @@ export class HudScene extends Phaser.Scene {
 
   private onMute(muted: boolean): void {
     this.muteText.setVisible(muted);
+  }
+
+  private onVolume(level: number): void {
+    const muted = this.muteText.visible ? ' (muted)' : '';
+    this.volumeText.setText(`VOL ${Math.round(level * 100)}%${muted}`).setVisible(true);
+    this.volumeUntil = this.time.now + VOLUME_HINT_MS;
   }
 
   private onBlur(): void {
@@ -438,6 +451,7 @@ export class HudScene extends Phaser.Scene {
 
     if (this.bannerText.visible && this.bannerUntil <= now) this.bannerText.setVisible(false);
     if (this.buyHint.visible && this.buyHintUntil <= now) this.buyHint.setVisible(false);
+    if (this.volumeText.visible && this.volumeUntil <= now) this.volumeText.setVisible(false);
 
     this.killfeed = this.killfeed.filter((e) => {
       if (e.until <= now) {

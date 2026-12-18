@@ -146,11 +146,52 @@ describe('synth mute and unlock', () => {
     expect(localStorage.getItem('cs2d:muted')).toBe('0');
   });
 
+  it('steps the volume in tenths between 0 and 1, scaling the master gain, and remembers it', async () => {
+    let synth = await load();
+    expect(synth.getVolume()).toBe(1);
+    synth.unlockAudio();
+    const gain = (created.gains[0] as Node & { gain: { value: number } }).gain;
+    expect(gain.value).toBe(0.5);
+    expect(synth.changeVolume(0.1)).toBe(1); // already at the top
+    for (let i = 0; i < 4; i++) synth.changeVolume(-0.1);
+    expect(synth.getVolume()).toBe(0.6);
+    expect(gain.value).toBeCloseTo(0.3);
+    expect(localStorage.getItem('cs2d:volume')).toBe('0.6');
+    for (let i = 0; i < 20; i++) synth.changeVolume(-0.1);
+    expect(synth.getVolume()).toBe(0);
+
+    synth.changeVolume(0.3);
+    synth = await load();
+    expect(synth.getVolume()).toBe(0.3);
+    synth.unlockAudio();
+    expect((created.gains.at(-1) as Node & { gain: { value: number } }).gain.value).toBeCloseTo(0.15);
+  });
+
+  it('keeps mute separate from the volume level', async () => {
+    const synth = await load();
+    synth.unlockAudio();
+    const gain = (created.gains[0] as Node & { gain: { value: number } }).gain;
+    synth.toggleMute();
+    synth.changeVolume(-0.5);
+    expect(gain.value).toBe(0);
+    synth.toggleMute();
+    expect(gain.value).toBeCloseTo(0.25);
+  });
+
+  it('ignores a stored volume that is not a number in range', async () => {
+    localStorage.setItem('cs2d:volume', 'loud');
+    expect((await load()).getVolume()).toBe(1);
+    localStorage.setItem('cs2d:volume', '7');
+    expect((await load()).getVolume()).toBe(1);
+  });
+
   it('falls back to unmuted when storage is unavailable', async () => {
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } });
     const synth = await load();
     expect(synth.isMuted()).toBe(false);
     expect(synth.toggleMute()).toBe(true);
+    expect(synth.getVolume()).toBe(1);
+    expect(synth.changeVolume(-0.1)).toBe(0.9);
   });
 
   it('toggleMute flips the flag and the master gain, and mutes playback', async () => {

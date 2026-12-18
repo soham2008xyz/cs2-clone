@@ -24,7 +24,7 @@ import {
 import { playerTexture } from './BootScene.js';
 import { nadeColor, teamChatColor } from './presentation.js';
 import { sfx } from '../audio/sfx.js';
-import { toggleMute, unlockAudio } from '../audio/synth.js';
+import { changeVolume, toggleMute, unlockAudio } from '../audio/synth.js';
 import { appendChatLine, initChat } from '../chat.js';
 import { closeMessage } from '../net/closeReasons.js';
 import { ConnectTimeoutError, Connection, loadResumeToken, saveResumeToken, serverUrl } from '../net/connection.js';
@@ -41,6 +41,8 @@ import { initPause, teardownPause } from '../pause.js';
 const SESSION_END_DELAY_MS = 3000;
 /** How long after a buy request a money drop still counts as that purchase (plays the buy sound). */
 const BUY_CONFIRM_MS = 1000;
+/** Volume change per press of - or =. */
+const VOLUME_STEP = 0.1;
 /** Close code the browser reports when a socket drops without a close frame. */
 const ABNORMAL_CLOSE = 1006;
 
@@ -185,6 +187,8 @@ export class GameScene extends Phaser.Scene {
     hotkey('FOUR', () => (this.pendingSlot = 4));
     hotkey('SPACE', () => this.spectateIndex++);
     hotkey('M', () => this.game.events.emit('hud:mute', toggleMute()));
+    hotkey('MINUS', () => this.game.events.emit('hud:volume', changeVolume(-VOLUME_STEP)));
+    hotkey('PLUS', () => this.game.events.emit('hud:volume', changeVolume(VOLUME_STEP))); // the =/+ key
     this.input.once('pointerdown', () => unlockAudio()); // browsers gate audio behind a gesture
     hotkey('OPEN_BRACKET', () => this.conn.send({ t: 'team', team: 'T' }));
     hotkey('CLOSED_BRACKET', () => this.conn.send({ t: 'team', team: 'CT' }));

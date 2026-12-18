@@ -213,6 +213,7 @@ interface HudMore extends Omit<HudInternals, 'tweens'> {
   hitmarker: FakeObject;
   buyHint: FakeObject;
   muteText: FakeObject;
+  volumeText: FakeObject;
   tweens: { add: ReturnType<typeof vi.fn> };
   update(): void;
 }
@@ -445,6 +446,18 @@ describe('HudScene interaction', () => {
     more.game.events.emit('hud:self', { hp: 100, alive: true, me: me(), team: 'T', match: match() });
     expect(more.buyOpen).toBe(false);
     expect(more.buyHint.text).toBe('Buy time over');
+  });
+
+  it('briefly shows the volume level after a change, noting when muted', () => {
+    more.game.events.emit('hud:volume', 0.6);
+    expect(more.volumeText.text).toBe('VOL 60%');
+    expect(more.volumeText.visible).toBe(true);
+    more.game.events.emit('hud:mute', true);
+    more.game.events.emit('hud:volume', 0.7);
+    expect(more.volumeText.text).toBe('VOL 70% (muted)');
+    more.time.now = 5000;
+    more.update();
+    expect(more.volumeText.visible).toBe(false);
   });
 
   it('shows a mute indicator that follows the M toggle', () => {
