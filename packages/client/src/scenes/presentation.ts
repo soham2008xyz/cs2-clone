@@ -51,6 +51,11 @@ export function teamChatColor(team: TeamId | null | undefined): string {
   return '#aaaaaa';
 }
 
+/** Team marker shown next to the team colour ("[T] ", "[CT] "), so colour is not the only cue; empty for no team. */
+export function teamTag(team: TeamId | null | undefined): string {
+  return team ? `[${team}] ` : '';
+}
+
 /** In-flight grenade dot color by kind (molotov / incendiary share the fallback). */
 const NADE_COLORS: Partial<Record<string, number>> = { flash: 0xdddddd, smoke: 0x999999, he: 0x556b2f };
 const FIRE_NADE_COLOR = 0x8b3a1a;

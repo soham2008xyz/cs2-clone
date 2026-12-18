@@ -46,7 +46,7 @@ interface GameInternals {
   tweens: { add: Mock };
   cameras: { main: FakeObject };
   game: { events: FakeEmitter };
-  input: { activePointer: { x: number; y: number; isDown: boolean } };
+  input: { activePointer: { x: number; y: number; isDown: boolean; buttons: number; leftButtonDown: () => boolean } };
   keys: Record<string, { isDown: boolean }>;
   conn: { send: Mock; disconnect: Mock };
   buffer: { sample: () => Map<number, RemoteState> };
@@ -115,7 +115,17 @@ beforeEach(() => {
   g.tweens = { add: vi.fn() };
   g.cameras = { main: fakeObject({ getWorldPoint: (x: number, y: number) => ({ x, y }) }) };
   g.game = { events: new FakeEmitter() };
-  g.input = { activePointer: { x: 0, y: 0, isDown: false } };
+  g.input = {
+    activePointer: {
+      x: 0,
+      y: 0,
+      isDown: false,
+      buttons: 1, // which buttons are held while isDown; 1 = left, 2 = right
+      leftButtonDown() {
+        return this.isDown && (this.buttons & 1) !== 0;
+      },
+    },
+  };
   g.keys = Object.fromEntries(KEY_NAMES.map((k) => [k, { isDown: false }]));
   g.conn = { send: vi.fn(), disconnect: vi.fn() };
   g.buffer = { sample: () => sampled };
@@ -149,6 +159,16 @@ describe('GameScene.update — input', () => {
     expect(g.conn.send).toHaveBeenCalledTimes(2);
     const input = g.conn.send.mock.calls[0][0] as { b: number };
     expect(input.b).toBe(BTN.UP | BTN.WALK | BTN.ATTACK);
+  });
+
+  it('fires on the left button only', () => {
+    g.input.activePointer.isDown = true;
+    g.input.activePointer.buttons = 2; // right button
+    g.update(0, TICK_MS);
+    expect((g.conn.send.mock.calls[0][0] as { b: number }).b).toBe(0);
+    g.input.activePointer.buttons = 1;
+    g.update(0, TICK_MS);
+    expect((g.conn.send.mock.calls[1][0] as { b: number }).b).toBe(BTN.ATTACK);
   });
 
   it('keeps sending inputs while holding a weapon this build does not know', () => {
@@ -206,6 +226,14 @@ describe('GameScene.update — entities and camera', () => {
     expect(g.entities.get(3)?.sprite.visible).toBe(false);
     expect(g.friendLayer.calls.filter((c) => c.method === 'add')).toHaveLength(4); // self + mate: sprite + label
     expect(g.enemyLayer.calls.filter((c) => c.method === 'add')).toHaveLength(2);
+  });
+
+  it('tags each name label with the player team', () => {
+    sampled.set(2, remote(100, 200));
+    sampled.set(3, remote(300, 400));
+    g.update(0, 0);
+    expect(g.entities.get(2)?.label.text).toBe('[T] Mate');
+    expect(g.entities.get(3)?.label.text).toBe('[CT] Enemy');
   });
 
   it('hides a remote entity once it drops out of the snapshot instead of freezing it', () => {

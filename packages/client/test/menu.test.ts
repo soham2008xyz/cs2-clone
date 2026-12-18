@@ -13,7 +13,7 @@ vi.mock('../src/net/api.js', () => ({ CreateRoomError, listRooms: (...a: unknown
 const unlockAudio = vi.fn();
 vi.mock('../src/audio/synth.js', () => ({ unlockAudio: () => unlockAudio() }));
 
-const { initMenu, resumeMenu } = await import('../src/menu.js');
+const { initMenu, isTouchOnly, resumeMenu } = await import('../src/menu.js');
 
 const IDS = ['menu-name', 'menu-difficulty', 'menu-map', 'menu-backfill', 'menu-join-code'];
 
@@ -492,5 +492,42 @@ describe('menu polling (#147)', () => {
       await flush();
       expect(options()).toEqual([['dust2', 'Dust II']]);
     });
+  });
+});
+
+describe('touch-only notice', () => {
+  const stubPointer = (fine: boolean) =>
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(any-pointer: fine)' ? fine : false }));
+
+  beforeEach(() => {
+    document.body.insertAdjacentHTML('beforeend', '<p id="menu-touch-note" hidden></p>');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows on a device with no mouse or trackpad', () => {
+    stubPointer(false);
+    expect(isTouchOnly()).toBe(true);
+    initMenu(() => {});
+    expect(document.getElementById('menu-touch-note')!.hidden).toBe(false);
+  });
+
+  it('stays hidden when a fine pointer is present', () => {
+    stubPointer(true);
+    initMenu(() => {});
+    expect(document.getElementById('menu-touch-note')!.hidden).toBe(true);
+  });
+});
+
+describe('menu markup accessibility', () => {
+  it('announces errors and chat to screen readers', async () => {
+    const { default: html } = await import('../index.html?raw');
+    document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>'));
+    expect(document.getElementById('menu-error')?.getAttribute('role')).toBe('alert');
+    expect(document.getElementById('chat-log')?.getAttribute('aria-live')).toBe('polite');
+    expect(document.getElementById('menu-touch-note')?.hidden).toBe(true);
+    expect(html).toMatch(/<meta\s+name="description"/);
+    expect(html).toMatch(/<link\s+rel="icon"/);
   });
 });

@@ -41,7 +41,12 @@ interface Scene {
   create(): void;
   game: { events: FakeEmitter };
   events: FakeEmitter;
-  input: { keyboard: { addKeys: Mock; on: Mock }; once: Mock; activePointer: { isDown: boolean } };
+  input: {
+    keyboard: { addKeys: Mock; on: Mock };
+    mouse: { disableContextMenu: Mock };
+    once: Mock;
+    activePointer: { isDown: boolean; leftButtonDown: () => boolean };
+  };
   scene: { launch: Mock };
   time: { addEvent: Mock; delayedCall: Mock; now: number };
   statusText: FakeObject;
@@ -103,8 +108,14 @@ beforeEach(() => {
         addKeys: vi.fn(() => noopKeys),
         on: vi.fn((evt: string, fn: () => void) => hotkeys.set(evt.replace('keydown-', ''), fn)),
       },
+      mouse: { disableContextMenu: vi.fn() },
       once: vi.fn(),
-      activePointer: { isDown: false },
+      activePointer: {
+        isDown: false,
+        leftButtonDown() {
+          return this.isDown;
+        },
+      },
     },
     scene: { launch: vi.fn() },
     time: { addEvent: vi.fn(() => fakeObject()), delayedCall: vi.fn(), now: 0 },
@@ -154,6 +165,11 @@ describe('GameScene.create — setup', () => {
     onToggle(true);
     expect(sent).toHaveBeenCalledWith('gg');
     expect(toggled).toHaveBeenCalledWith(true);
+  });
+
+  it('turns off the browser context menu so right-click stays in the game', () => {
+    s.create();
+    expect(s.input.mouse.disableContextMenu).toHaveBeenCalledTimes(1);
   });
 
   it('unlocks audio on the first pointer press', () => {
@@ -325,7 +341,7 @@ describe('GameScene.create — connection lifecycle', () => {
   it('shows chat lines in the sender team colour and answers pongs with the round trip', () => {
     s.create();
     s.conn.onChat({ from: 'Ann', text: 'rush b', team: 'CT' });
-    expect(appendChatLine).toHaveBeenCalledWith('Ann', 'rush b', expect.any(String));
+    expect(appendChatLine).toHaveBeenCalledWith('Ann', 'rush b', expect.any(String), '[CT] ');
 
     vi.spyOn(performance, 'now').mockReturnValue(1000);
     s.conn.onPong({ t0: 940 });

@@ -32,6 +32,16 @@ describe('chat keyboard handling', () => {
     expect(ev.defaultPrevented).toBe(true);
   });
 
+  it('Enter that confirms an IME word does not send or close the box', () => {
+    press('Enter');
+    input.value = 'こんにちは';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
+    expect(sent).toEqual([]);
+    expect(input.style.display).toBe('block');
+    press('Enter', input); // the next Enter, after the word is confirmed, sends
+    expect(sent).toEqual(['こんにちは']);
+  });
+
   it('ignores other keys while closed', () => {
     press('a');
     expect(input.style.display).toBe('none');
