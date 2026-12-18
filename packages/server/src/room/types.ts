@@ -150,13 +150,13 @@ export interface FireZone {
 }
 
 /** A queued event. `to` limits it to one player; `src` marks it as revealing that player's position. */
-/** A world event with a position: recipients who cannot see it get `hidden` instead (null: nothing). */
+/** A world event with a position: recipients who cannot see it get `hidden` instead (absent: nothing). */
 export interface EventSight {
   pos: Vec2;
   radius: number;
   /** This team always gets the full event (their own utility, their own bomb). */
   team?: TeamId;
-  hidden: GameEvent | null;
+  hidden?: GameEvent;
 }
 
 export interface QueuedEvent {

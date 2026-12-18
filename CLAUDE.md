@@ -68,7 +68,7 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 - Phaser scenes: `BootScene` → `GameScene` (world, input, networking glue; the biggest file) + `HudScene` (overlay). The room list, create/join and chat are an HTML overlay (`menu.ts`, `chat.ts`), not Phaser.
 - `net/prediction.ts`: `Predictor` applies each input locally with the shared `stepMovement`, then on each snapshot resets to the server position and replays inputs newer than `ack`. `net/interpolation.ts` renders remote players about `INTERP_DELAY_MS` in the past.
 - `net/api.ts` and `net/connection.ts` assume the server is on `:8090` when the page is on `:5173` (dev). Otherwise they use the page origin (prod single-server).
-- Fog of war is a visibility polygon from `shared/sim/vision.ts`, drawn client-side. Smoke zones block it. The server also filters each snapshot per recipient (`broadcastSnapshot`, `server/src/visibility.ts`), so hidden enemies never reach the client. The same goes for smoke and fire zones, grenade pops (a client out of sight gets a coarse sound with `h: 1`), and the planted bomb's spot (CTs get only the site letter until they see it). `Room.known` remembers what each player has seen until the round resets.
+- Fog of war is a visibility polygon from `shared/sim/vision.ts`, drawn client-side. Smoke zones block it. The server also filters each snapshot per recipient (`broadcastSnapshot`, `server/src/visibility.ts`), so hidden enemies never reach the client. Smoke and fire zones get the same filter. A client out of sight of a grenade pop gets a coarse sound (`h: 1`). A CT gets only the planted bomb's site letter until it sees the bomb. `Room.known` keeps what each player has seen until the round resets.
 
 ### Maps
 

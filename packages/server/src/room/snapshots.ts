@@ -121,7 +121,7 @@ interface ZoneInfo {
   snap: ZoneSnap;
   pos: Vec2;
   radius: number;
-  team: TeamId | undefined;
+  team?: TeamId;
 }
 
 function allZones(room: Room): ZoneInfo[] {
@@ -218,14 +218,17 @@ function eventsFor(room: Room, p: PlayerConn, events: QueuedEvent[], seen: Map<n
       const src = room.players.get(e.src);
       if (src && src.team !== p.team && !seen.get(src.id)?.live) continue; // hidden enemy's shot or throw
     }
-    const sight = e.sight;
-    if (sight && sight.team !== p.team && !canSeeArea(vantages, sight.pos, sight.radius, room.map, smokes)) {
-      if (sight.hidden) ev.push(sight.hidden);
-      continue;
-    }
-    ev.push(e.ev);
+    const out = sightedForm(room, p, e, vantages, smokes);
+    if (out) ev.push(out);
   }
   return ev;
+}
+
+/** The event itself, or for a positional world event out of the recipient's view, its hidden form. */
+function sightedForm(room: Room, p: PlayerConn, e: QueuedEvent, vantages: Vec2[], smokes: Occluder[]): GameEvent | undefined {
+  const sight = e.sight;
+  if (!sight || sight.team === p.team || canSeeArea(vantages, sight.pos, sight.radius, room.map, smokes)) return e.ev;
+  return sight.hidden;
 }
 
 /** What every recipient's snapshot this tick is cut from. */
