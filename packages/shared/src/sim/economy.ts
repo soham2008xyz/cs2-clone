@@ -40,7 +40,13 @@ export interface LossStreaks {
 
 /**
  * End-of-round payouts. Returns per-team money deltas and updated streaks.
- * CS2 behavior: the winner's streak counter decrements rather than resetting.
+ * CS2 behavior: the winner's streak counter decrements rather than resetting,
+ * and the loser's counter is capped at the top of the ladder (`LOSS_BONUS.length`),
+ * so each win after a long losing run lowers the next loss bonus.
+ *
+ * Unlike CS2, which starts each half at one loss, halves here start at 0, so a
+ * pistol-round loss pays $1400 rather than $1900. `startRound` resets streaks at
+ * halftime and at each overtime half, matching the fresh economy there.
  */
 export function roundPayout(
   reason: RoundEndReason,
@@ -48,13 +54,14 @@ export function roundPayout(
   bombWasPlanted: boolean,
 ): { winner: TeamId; winnerMoney: number; loserMoney: number; streaks: LossStreaks } {
   const winner = winnerOf(reason);
-  const loser: TeamId = winner === 'T' ? 'CT' : 'T';
-  const newStreaks: LossStreaks = { ...streaks };
-  newStreaks[loser] = streaks[loser] + 1;
-  newStreaks[winner] = Math.max(0, streaks[winner] - 1);
+  const lost = (n: number): number => Math.min(LOSS_BONUS.length, n + 1);
+  const won = (n: number): number => Math.max(0, n - 1);
+  const newStreaks: LossStreaks = winner === 'T'
+    ? { T: won(streaks.T), CT: lost(streaks.CT) }
+    : { T: lost(streaks.T), CT: won(streaks.CT) };
 
-  let loserMoney = lossBonus(newStreaks[loser]);
-  if (loser === 'T' && bombWasPlanted) loserMoney += PLANT_LOSS_BONUS;
+  let loserMoney = lossBonus(winner === 'T' ? newStreaks.CT : newStreaks.T);
+  if (winner === 'CT' && bombWasPlanted) loserMoney += PLANT_LOSS_BONUS;
 
   return { winner, winnerMoney: winReward(reason), loserMoney, streaks: newStreaks };
 }

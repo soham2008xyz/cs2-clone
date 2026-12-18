@@ -59,9 +59,10 @@ describe('throwLoadoutGrenade', () => {
     expect(throwLoadoutGrenade({ slot: 4, primary: 'ak47', nades: 2 })).toEqual({ slot: 4, primary: 'ak47', nades: 1 });
   });
 
-  it('after the last grenade, goes back to the primary, else slot 2', () => {
+  it('after the last grenade, goes back to the primary, else the secondary, else the knife', () => {
     expect(throwLoadoutGrenade({ slot: 4, primary: 'ak47', secondary: 'glock', nades: 1 })).toEqual({ slot: 1, primary: 'ak47', secondary: 'glock', nades: 0 });
     expect(throwLoadoutGrenade({ slot: 4, secondary: 'glock', nades: 1 })).toEqual({ slot: 2, secondary: 'glock', nades: 0 });
+    expect(throwLoadoutGrenade({ slot: 4, nades: 1 })).toEqual({ slot: 3, nades: 0 });
   });
 
   it('does nothing outside slot 4 or with no grenades', () => {

@@ -16,7 +16,7 @@ import type { Room } from '../room.js';
 import { dropBomb } from './bomb.js';
 import { dropCarriedGuns } from './items.js';
 import { broadcastRoster } from './snapshots.js';
-import { activeWeapon, loadoutOf, penVs, slotOf, WARMUP_RESPAWN_TICKS, type PlayerConn } from './types.js';
+import { activeWeapon, equipSlot, loadoutOf, penVs, slotOf, WARMUP_RESPAWN_TICKS, type PlayerConn } from './types.js';
 
 // ── weapons: reload, switch, fire, hits ─────────────────────────────────────
 
@@ -44,9 +44,7 @@ export function switchSlot(room: Room, p: PlayerConn, slot: number): void {
     return;
   }
   if (!canHoldSlot(loadoutOf(p), slot)) return;
-  p.activeSlot = slot as 1 | 2 | 3 | 4;
-  p.reloadEndTick = 0;
-  p.nextShotTick = Math.max(p.nextShotTick, room.tick + Math.round(0.25 * TICK_RATE));
+  equipSlot(p, slot as PlayerConn['activeSlot'], room.tick);
 }
 
 /** Pressing 4 while already holding a grenade cycles the carried nades. */

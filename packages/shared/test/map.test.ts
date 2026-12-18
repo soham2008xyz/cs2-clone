@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TILE_SIZE } from '../src/constants.js';
-import { getMap, listMaps } from '../src/map/registry.js';
+import { getMap, listMaps, mapDisplayName } from '../src/map/registry.js';
 import type { CompiledMap } from '../src/map/types.js';
 
 /** BFS over walkable tiles from a starting px position; returns visited set. */
@@ -192,5 +192,16 @@ describe('testarena', () => {
 
   it('has no site B (single-site map) — siteCenters.B is null, not a bogus (0,0)', () => {
     expect(map.siteCenters.B).toBeNull();
+  });
+});
+
+describe('mapDisplayName', () => {
+  it('returns the display name of a registered map', () => {
+    expect(mapDisplayName('dust2')).toBe('Dust II');
+    expect(mapDisplayName('testarena')).toBe('Test Arena');
+  });
+
+  it('falls back to the id for an unknown map', () => {
+    expect(mapDisplayName('nuke')).toBe('nuke');
   });
 });

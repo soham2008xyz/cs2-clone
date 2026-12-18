@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import {
   BTN,
   getMap,
@@ -29,7 +29,7 @@ vi.mock('../src/chat.js', () => ({ appendChatLine: vi.fn(), initChat: vi.fn() })
 vi.mock('../src/pause.js', () => ({ initPause: vi.fn(), teardownPause: vi.fn() }));
 vi.mock('../src/scenes/BootScene.js', () => ({ playerTexture: (_s: unknown, team: TeamId) => `player_${team}` }));
 
-const { GameScene } = await import('../src/scenes/GameScene.js');
+const { GameScene, MAX_TRACERS } = await import('../src/scenes/GameScene.js');
 const { sfx } = await import('../src/audio/sfx.js');
 
 interface EntityFake {
@@ -248,6 +248,23 @@ describe('GameScene.update — entities and camera', () => {
     expect(g.listener).toEqual(g.predictor.pos);
   });
 
+  it('goes back to the own entity once the spectated teammate dies and no one is left', () => {
+    g.alive = false;
+    sampled.set(2, remote(100, 200));
+    g.update(0, 0);
+    expect(g.spectateTarget).toBe(2);
+
+    sampled.set(2, remote(100, 200, 0)); // the last teammate dies
+    g.update(0, 0);
+    const own = g.entities.get(1)!.sprite;
+    const follows = g.cameras.main.calls.filter((c) => c.method === 'startFollow');
+    expect(follows.at(-1)!.args[0]).toBe(own);
+    expect({ x: own.x, y: own.y }).toEqual(g.listener);
+    expect(g.listener).toEqual(g.predictor.pos);
+    expect(g.spectateTarget).toBe(1);
+    expect(g.game.events.payloads('hud:spectate').at(-1)).toEqual([null]);
+  });
+
   it('keeps following self during warmup even while dead', () => {
     g.alive = false;
     g.match = { ph: 'waiting', end: 0, rn: 0, st: 0, sct: 0 };
@@ -284,6 +301,14 @@ describe('GameScene.update — bomb', () => {
     vi.mocked(sfx).mockClear();
     g.update(0, 0); // same instant: no second beep yet
     expect(sfx).not.toHaveBeenCalled();
+  });
+
+  it('silences a planted bomb once the round has ended (#140)', () => {
+    // Ts won by elimination: bomb still planted, `end` is now the short round-end countdown
+    g.match = { ph: 'round_end', end: 5 * 60, rn: 1, st: 1, sct: 0, bomb: [50, 60, 1] };
+    g.update(0, 0);
+    expect(g.bombSprite).toMatchObject({ visible: true, x: 50, y: 60, tint: undefined });
+    expect(sfx).not.toHaveBeenCalledWith('bomb_beep', expect.anything(), expect.anything());
   });
 });
 
@@ -398,12 +423,19 @@ describe('GameScene.handleEvent', () => {
   });
 
   it('ends the session after the match-end banner', () => {
-    g.handleEvent({ e: 'match_end', winner: 'CT' });
-    expect(g.game.events.payloads('hud:matchend')).toHaveLength(1);
-    const [, onDone] = g.time.delayedCall.mock.calls[0] as [number, () => void];
-    onDone();
-    expect(g.conn.disconnect).toHaveBeenCalled();
-    expect(g.game.events.payloads('session:end')).toHaveLength(1);
+    vi.useFakeTimers();
+    try {
+      g.handleEvent({ e: 'match_end', winner: 'CT' });
+      expect(g.game.events.payloads('hud:matchend')).toHaveLength(1);
+      vi.advanceTimersByTime(7999);
+      expect(g.conn.disconnect).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1); // wall clock only: a hidden tab never runs the scene clock
+      expect(g.time.delayedCall).not.toHaveBeenCalled();
+      expect(g.conn.disconnect).toHaveBeenCalled();
+      expect(g.game.events.payloads('session:end')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -484,16 +516,19 @@ describe('GameScene — connection loss', () => {
     const ended = vi.fn();
     s.game.events.on('session:end', ended);
 
-    s.endSession('room not found');
-    s.endSession('disconnected from server'); // e.g. onerror then onclose
-    expect(methodsCalled(s.statusText)).toContain('setText');
-    expect(s.time.delayedCall).toHaveBeenCalledTimes(1);
-
-    const [delay, cb] = s.time.delayedCall.mock.calls[0] as [number, () => void];
-    expect(delay).toBeGreaterThan(0);
-    expect(ended).not.toHaveBeenCalled();
-    cb();
-    expect(ended).toHaveBeenCalledWith('room not found');
+    vi.useFakeTimers();
+    try {
+      s.endSession('room not found');
+      s.endSession('disconnected from server'); // e.g. onerror then onclose
+      expect(methodsCalled(s.statusText)).toContain('setText');
+      expect(vi.getTimerCount()).toBe(1);
+      expect(ended).not.toHaveBeenCalled();
+      vi.runAllTimers(); // wall clock, so it also fires in a hidden tab
+      expect(ended).toHaveBeenCalledTimes(1);
+      expect(ended).toHaveBeenCalledWith('room not found');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -611,5 +646,40 @@ describe('GameScene.handleEvent — match flow and effects', () => {
     const [first, second] = g.game.events.payloads('hud:kill').map(([k]) => k as { weapon: string; victim: string });
     expect(first.weapon).toBeTruthy();
     expect(second).toMatchObject({ weapon: 'mystery', victim: '#99' });
+  });
+});
+
+describe('GameScene.handleEvent — hidden tab', () => {
+  beforeEach(() => {
+    vi.stubGlobal('document', { hidden: true });
+    textures.add('muzzle').add('glow');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps tracers bounded and starts no tweens for 1000 shots', () => {
+    for (let i = 0; i < 1000; i++) g.handleEvent({ e: 'shot', id: 2, x: 0, y: 0, tx: 100, ty: 0, w: 'ak47' });
+    expect(g.tracers.length).toBeLessThanOrEqual(MAX_TRACERS);
+    expect(g.tweens.add).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
+  });
+
+  it('creates no explosion or flash effects', () => {
+    g.handleEvent({ e: 'exploded', x: 50, y: 60 });
+    g.handleEvent({ e: 'he_pop', x: 0, y: 0 });
+    g.handleEvent({ e: 'flash_pop', x: 5, y: 6 });
+    expect(g.tweens.add).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
+    const [[banner]] = g.game.events.payloads('hud:banner') as Array<[{ text: string }]>;
+    expect(banner.text).toBe('THE BOMB HAS EXPLODED'); // game state still reaches the HUD
+  });
+});
+
+describe('GameScene.handleEvent — tracer cap', () => {
+  it('drops the oldest tracers past the cap even when the tab is visible', () => {
+    for (let i = 0; i < MAX_TRACERS + 50; i++) g.handleEvent({ e: 'shot', id: 2, x: i, y: 0, tx: 100, ty: 0, w: 'knife' });
+    expect(g.tracers).toHaveLength(MAX_TRACERS);
+    expect(g.tracers.at(-1)!.x).toBe(MAX_TRACERS + 49);
   });
 });

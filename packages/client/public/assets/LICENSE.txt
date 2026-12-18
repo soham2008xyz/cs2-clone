@@ -1,0 +1,20 @@
+Sprites in this folder are by Kenney (https://kenney.nl), released under
+CC0 1.0 Universal (public domain): https://creativecommons.org/publicdomain/zero/1.0/
+
+They are not covered by the repository's MIT licence. Credit is not required
+by CC0, but we give it anyway.
+
+The files are committed as-is; nothing downloads them at build time. Some were
+renamed when copied in.
+
+Top-down Shooter (https://kenney.nl/assets/top-down-shooter)
+  man_brown_gun.png      <- PNG/Man Brown/manBrown_gun.png
+  man_brown_reload.png   <- PNG/Man Brown/manBrown_reload.png
+  soldier1_gun.png       <- PNG/Soldier 1/soldier1_gun.png
+  soldier1_reload.png    <- PNG/Soldier 1/soldier1_reload.png
+
+Particle Pack (https://kenney.nl/assets/particle-pack)
+  smoke.png              <- PNG (Transparent)/smoke_08.png
+  flame.png              <- PNG (Transparent)/flame_01.png
+  muzzle.png             <- PNG (Transparent)/muzzle_01.png
+  glow.png               <- PNG (Transparent)/circle_05.png

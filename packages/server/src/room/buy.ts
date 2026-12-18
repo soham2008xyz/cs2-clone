@@ -14,7 +14,7 @@ import {
 } from '@cs2d/shared';
 import type { Room } from '../room.js';
 import { dropWeapon } from './items.js';
-import { sec, type PlayerConn, type WeaponSlot } from './types.js';
+import { equipSlot, sec, type PlayerConn, type WeaponSlot } from './types.js';
 
 // ── buy system ──────────────────────────────────────────────────────────────
 
@@ -93,11 +93,10 @@ function buyWeapon(room: Room, p: PlayerConn, item: string): void {
   if (w.cls === 'pistol') {
     if (p.secondary) dropWeapon(room, p, p.secondary); // replace = drop old
     p.secondary = slot;
-    p.activeSlot = 2;
+    equipSlot(p, 2, room.tick);
   } else {
     if (p.primary) dropWeapon(room, p, p.primary); // replace = drop old
     p.primary = slot;
-    p.activeSlot = 1;
+    equipSlot(p, 1, room.tick);
   }
-  p.reloadEndTick = 0;
 }

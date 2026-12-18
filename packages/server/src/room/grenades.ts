@@ -6,6 +6,7 @@ import {
   FRIENDLY_FIRE,
   fromAngle,
   getGrenade,
+  GRENADE_THROW_COOLDOWN,
   GRENADE_THROW_SPEED,
   HE_ARMOR_PENETRATION,
   hasLineOfSight,
@@ -28,7 +29,7 @@ import type { Room } from '../room.js';
 import { dropBomb } from './bomb.js';
 import { dropCarriedGuns } from './items.js';
 import { broadcastRoster } from './snapshots.js';
-import { loadoutOf, penVs, sec, WARMUP_RESPAWN_TICKS, type ActiveNade, type FireZone, type PlayerConn, type SmokeZone } from './types.js';
+import { equipSlot, loadoutOf, penVs, sec, WARMUP_RESPAWN_TICKS, type ActiveNade, type FireZone, type PlayerConn, type SmokeZone } from './types.js';
 
 // Physical detonation windows (smokes bloom at rest, fire ignites on impact)
 const SMOKE_MIN_AIR_SEC = 0.5;
@@ -40,7 +41,10 @@ const FIRE_MAX_AIR_SEC = 2;
 export function throwGrenade(room: Room, p: PlayerConn, input: InputMsg): void {
   if (room.phase === 'freeze') return;
   if ((p.prevButtons & BTN.ATTACK) !== 0) return; // one throw per fresh press
-  const after = throwLoadoutGrenade(loadoutOf(p));
+  // Tick-based, like gun fire: covers the draw delay set by switchSlot and the
+  // gap between throws, so a burst of queued inputs can't empty the belt at once.
+  if (room.tick < p.nextShotTick) return;
+  const after = throwLoadoutGrenade(loadoutOf(p)); // shared with client prediction
   const next = p.nades.shift();
   if (next === undefined) return;
   const kind = next as GrenadeKind;
@@ -50,8 +54,9 @@ export function throwGrenade(room: Room, p: PlayerConn, input: InputMsg): void {
   const id = room.nextNadeId++;
   room.activeNades.set(id, { id, kind, pos: { ...p.pos }, vel, fuseTick: room.tick + sec(def.fuse), bornTick: room.tick, ownerId: p.id, ownerTeam: p.team });
   room.emit({ e: 'nade_throw', kind, x: p.pos.x, y: p.pos.y }, undefined, p.id);
+  p.nextShotTick = room.tick + sec(GRENADE_THROW_COOLDOWN);
 
-  p.activeSlot = after.slot as PlayerConn['activeSlot']; // shared with client prediction
+  if (after.slot !== p.activeSlot) equipSlot(p, after.slot as PlayerConn['activeSlot'], room.tick);
 }
 
 export function smokeRadius(room: Room, s: SmokeZone): number {

@@ -110,3 +110,32 @@ describe('SnapshotBuffer.sample: entities that appear mid-interpolation', () => 
     expect(sampled.get(2)).toMatchObject({ x: 500, y: 600 });
   });
 });
+
+describe('SnapshotBuffer.sample: teleports (respawn)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function bracket(a: SnapshotMsg, b: SnapshotMsg): SnapshotBuffer {
+    const buf = new SnapshotBuffer();
+    const now = vi.spyOn(performance, 'now');
+    now.mockReturnValue(1000);
+    buf.push(a);
+    now.mockReturnValue(1100);
+    buf.push(b);
+    return buf;
+  }
+
+  it.each([1100, 1125, 1150, 1199])('snaps to the newer position when the two snapshots are far apart (now=%i)', (t) => {
+    const buf = bracket(snap(1, 1, 0, 0), snap(2, 1, 1000, 0));
+    vi.mocked(performance.now).mockReturnValue(t);
+    expect(buf.sample().get(1)).toMatchObject({ x: 1000, y: 0 });
+  });
+
+  it('snaps to the newer position when the player comes back to life', () => {
+    const dead: SnapshotMsg = { t: 's', k: 1, a: 0, p: [[1, 0, 0, 0, 0, 0, 'knife']] };
+    const buf = bracket(dead, snap(2, 1, 100, 0));
+    vi.mocked(performance.now).mockReturnValue(1150);
+    expect(buf.sample().get(1)).toMatchObject({ x: 100, y: 0 });
+  });
+});
