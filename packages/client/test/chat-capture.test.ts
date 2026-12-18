@@ -71,6 +71,7 @@ beforeEach(() => {
     add: factory.add,
     make: { graphics: () => fakeObject() },
     cameras: { main: fakeObject() },
+    scale: Object.assign(new FakeEmitter(), { width: 1600, height: 900 }),
     game: { events: new FakeEmitter() },
     events: new FakeEmitter(),
     input: { keyboard: realKeyboard(), once: vi.fn(), activePointer: { isDown: false } },

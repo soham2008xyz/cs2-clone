@@ -25,6 +25,7 @@ import {
 } from '@cs2d/shared';
 import { playerTexture } from './BootScene.js';
 import { nadeColor, teamChatColor } from './presentation.js';
+import { cameraZoom } from '../render/cameraZoom.js';
 import { sfx } from '../audio/sfx.js';
 import { changeVolume, toggleMute, unlockAudio } from '../audio/synth.js';
 import { appendChatLine, initChat } from '../chat.js';
@@ -147,6 +148,11 @@ export class GameScene extends Phaser.Scene {
     super('Game');
   }
 
+  /** Zoom so a fixed world extent fills the canvas, whatever the window size (#144). */
+  private readonly fitCamera = (): void => {
+    this.cameras.main.setZoom(cameraZoom(this.scale.width, this.scale.height));
+  };
+
   create(): void {
     if (import.meta.env.DEV) (window as unknown as { __scene?: GameScene }).__scene = this; // dev-only debug handle
     this.buyOpen = false; // scene instances are reused on restart
@@ -186,7 +192,8 @@ export class GameScene extends Phaser.Scene {
     this.tracerGfx.setMask(this.shotFxMask);
 
     this.cameras.main.setBounds(0, 0, this.map.widthPx, this.map.heightPx);
-    this.cameras.main.setZoom(1.25);
+    this.fitCamera();
+    this.scale.on('resize', this.fitCamera);
     this.cameras.main.centerOn(this.map.widthPx / 2, this.map.heightPx / 2);
 
     const keyboard = this.input.keyboard;
@@ -217,6 +224,7 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on('chat:toggle', this.onChatToggle, this);
     this.game.events.on('buy:toggle', this.onBuyToggle, this);
     this.events.once('shutdown', () => {
+      this.scale.off('resize', this.fitCamera);
       this.game.events.off('buy', this.onBuy, this);
       this.game.events.off('chat:send', this.onChatSend, this);
       this.game.events.off('chat:toggle', this.onChatToggle, this);
