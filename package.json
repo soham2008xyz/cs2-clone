@@ -24,7 +24,7 @@
     "start": "npm run start -w @cs2d/server"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
+    "@eslint/js": "^10.0.1",
     "@typescript-eslint/eslint-plugin": "^8.76.0",
     "@typescript-eslint/parser": "^8.76.0",
     "eslint": "^10.17.0",
