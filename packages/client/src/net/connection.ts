@@ -55,7 +55,7 @@ export class Connection {
         // one bad frame (or a handler choking on a newer server's data) must not
         // take the socket's message loop down with it
         try {
-          this.dispatch(decode<ServerMsg | null>(ev.data as string));
+          this.dispatch(decode<unknown>(ev.data as string));
         } catch (err) {
           console.warn('[net] dropped a server frame:', err);
         }
@@ -63,8 +63,9 @@ export class Connection {
     });
   }
 
-  private dispatch(msg: ServerMsg | null): void {
-    if (typeof msg !== 'object' || msg === null) throw new Error('frame is not a message object');
+  private dispatch(raw: unknown): void {
+    if (typeof raw !== 'object' || raw === null) throw new Error('frame is not a message object');
+    const msg = raw as ServerMsg;
     if (msg.t === 's') this.onSnapshot(msg);
     else if (msg.t === 'welcome') this.onWelcome(msg);
     else if (msg.t === 'roster') this.onRoster(msg);
