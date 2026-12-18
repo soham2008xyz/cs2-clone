@@ -34,14 +34,36 @@ function roomLabel(r: RoomListing): string {
   return `${r.code}  ·  ${r.map}  ·  ${r.players}/${MAX_PLAYERS_PER_ROOM}  ·  ${r.phase}`;
 }
 
+/** One room's row in the list, with the parts a refresh updates. */
+interface RoomRow {
+  row: HTMLDivElement;
+  label: HTMLSpanElement;
+  btn: HTMLButtonElement;
+}
+
+function createRoomRow(): RoomRow {
+  const row = document.createElement('div');
+  row.className = 'room-row';
+  const label = document.createElement('span');
+  const btn = document.createElement('button');
+  row.append(label, btn);
+  return { row, label, btn };
+}
+
 /**
- * Brings the room list in line with `rooms`, reusing each room's row (keyed by code) so a refresh
+ * Brings the room list in line with `rooms`, reusing each room's row from `rowsByCode` so a refresh
  * does not steal focus from a Join button or drop a click that spans it (#147).
  */
-// eslint-disable-next-line no-unused-vars -- `code` and `map` name the callback's parameters in its type; core no-unused-vars misreads them
-function renderRooms(rooms: RoomListing[], onJoin: (code: string, map: string) => void, busy: boolean): void {
+function renderRooms(
+  rooms: RoomListing[],
+  rowsByCode: Map<string, RoomRow>,
+  // eslint-disable-next-line no-unused-vars -- `code` and `map` name the callback's parameters in its type; core no-unused-vars misreads them
+  onJoin: (code: string, map: string) => void,
+  busy: boolean,
+): void {
   const container = el('menu-rooms');
   if (rooms.length === 0) {
+    rowsByCode.clear();
     if (!document.getElementById('menu-rooms-empty')) {
       const empty = document.createElement('div');
       empty.id = 'menu-rooms-empty';
@@ -50,17 +72,15 @@ function renderRooms(rooms: RoomListing[], onJoin: (code: string, map: string) =
     }
     return;
   }
-  const existing = new Map<string, HTMLElement>();
-  for (const row of container.querySelectorAll<HTMLElement>('.room-row')) existing.set(row.dataset.code ?? '', row);
+  const listed = new Set(rooms.map((r) => r.code));
+  for (const code of rowsByCode.keys()) if (!listed.has(code)) rowsByCode.delete(code);
   const rows = rooms.map((r) => {
-    let row = existing.get(r.code);
-    if (!row) {
-      row = document.createElement('div');
-      row.className = 'room-row';
-      row.dataset.code = r.code;
-      row.append(document.createElement('span'), document.createElement('button'));
+    let parts = rowsByCode.get(r.code);
+    if (!parts) {
+      parts = createRoomRow();
+      rowsByCode.set(r.code, parts);
     }
-    const [label, btn] = row.children as unknown as [HTMLSpanElement, HTMLButtonElement];
+    const { row, label, btn } = parts;
     const text = roomLabel(r);
     if (label.textContent !== text) label.textContent = text;
     const full = r.full ?? r.players >= MAX_PLAYERS_PER_ROOM;
@@ -72,8 +92,8 @@ function renderRooms(rooms: RoomListing[], onJoin: (code: string, map: string) =
     return row;
   });
   // only touch the DOM when the order or membership changed: moving a focused node blurs it
-  const current = [...container.children];
-  if (current.length !== rows.length || rows.some((row, i) => current[i] !== row)) container.replaceChildren(...rows);
+  const inPlace = container.childElementCount === rows.length && rows.every((row, i) => container.children.item(i) === row);
+  if (!inPlace) container.replaceChildren(...rows);
 }
 
 /** Fills the create-room map picker from the server's list; dev builds also offer the test arena. */
@@ -82,7 +102,7 @@ function renderMaps(maps: string[] | undefined): void {
   const offered = maps.filter((m) => m !== 'testarena' || import.meta.env.DEV);
   const select = el<HTMLSelectElement>('menu-map');
   const current = [...select.options].map((o) => o.value);
-  if (current.length === offered.length && current.every((m, i) => m === offered[i])) return;
+  if (current.join('\n') === offered.join('\n')) return;
   const chosen = select.value;
   select.replaceChildren(
     ...offered.map((m) => {
@@ -116,6 +136,7 @@ export function initMenu(onStart: () => void): void {
     setErrorText(msg);
   };
   let knownRooms: RoomListing[] = []; // last listing, for map lookup on join-by-code
+  const rowsByCode = new Map<string, RoomRow>(); // rendered rows, reused across polls (#147)
   // true from the first click on a create/join action until the error path or the return to the menu,
   // so a double click cannot create two rooms or start two games (#133)
   let busy = false;
@@ -131,7 +152,7 @@ export function initMenu(onStart: () => void): void {
       .then(({ maps, rooms }) => {
         if (pollErrorShown) showError('');
         knownRooms = rooms;
-        renderRooms(rooms, join, busy);
+        renderRooms(rooms, rowsByCode, join, busy);
         renderMaps(maps);
       })
       .catch(() => {
@@ -154,9 +175,14 @@ export function initMenu(onStart: () => void): void {
   };
 
   removeVisibilityListener?.();
-  const onVisibility = () => (document.hidden ? stopPolling() : startPolling());
+  const onVisibility = () => {
+    if (document.hidden) stopPolling();
+    else startPolling();
+  };
   document.addEventListener('visibilitychange', onVisibility);
-  removeVisibilityListener = () => document.removeEventListener('visibilitychange', onVisibility);
+  removeVisibilityListener = () => {
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
 
   const enterRoom = (method: MatchStartMethod, code: string, map: string, botsRequested?: typeof session.botsRequested) => {
     session.name = playerName();
