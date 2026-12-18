@@ -102,7 +102,7 @@ async function main() {
   await sendBadFrame(code);
   await sendBadFrame('ZZZZ'); // unknown room: error handler must already be attached
   const big = await openWs(code);
-  big.on('error', () => {});
+  big.on('error', () => undefined); // the oversized frame's close is the point: its error is expected
   big.send(JSON.stringify({ t: 'ping', t0: 1, pad: 'x'.repeat(200 * 1024) })); // over maxPayload: socket closes
   await sleep(200);
   big.terminate();

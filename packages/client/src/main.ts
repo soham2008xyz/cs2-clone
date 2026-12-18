@@ -8,10 +8,15 @@ import { initAnalytics, initPrivacyControl, resolveMeasurementId, trackMatchLeav
 
 let game: Phaser.Game | null = null;
 
+function show(id: string, display: string): void {
+  const el = document.getElementById(id);
+  if (el) el.style.display = display;
+}
+
 function startGame(): void {
   if (game) return; // one game at a time: a second call would leak a Phaser instance (#133)
-  document.getElementById('menu')!.style.display = 'none';
-  document.getElementById('game')!.style.display = 'block';
+  show('menu', 'none');
+  show('game', 'block');
 
   game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -29,7 +34,9 @@ function startGame(): void {
     scene: [BootScene, GameScene, HudScene],
   });
 
-  game.events.once('session:end', (error?: string) => returnToMenu(error));
+  game.events.once('session:end', (error?: string) => {
+    returnToMenu(error);
+  });
   game.events.once('session:restart', restartGame);
 }
 
@@ -38,8 +45,8 @@ function returnToMenu(error?: string): void {
   game?.destroy(true);
   game = null;
   teardownChat();
-  document.getElementById('game')!.style.display = 'none';
-  document.getElementById('menu')!.style.display = 'flex';
+  show('game', 'none');
+  show('menu', 'flex');
   resumeMenu(error);
 }
 

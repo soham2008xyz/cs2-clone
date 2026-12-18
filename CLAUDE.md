@@ -36,6 +36,7 @@ npm run test:watch -w @cs2d/shared    # watch mode (shared only)
 There is no linter or formatter script. Only `.editorconfig` applies.
 
 Other scripts:
+
 - `scripts/headless-client.mjs [name] [sec] [roomCode]` joins a room as a scripted player. It helps test netcode with a second player.
 - The Kenney sprites in `packages/client/public/assets/` are committed, not downloaded. `LICENSE.txt` there credits each one (CC0). `client/test/assets.test.ts` fails if a sprite is missing from it. The game falls back to procedural textures without them.
 - `site/` is the static landing page, deployed to GitHub Pages by `.github/workflows/pages.yml`. It is not part of the game client and has no npm dependencies.

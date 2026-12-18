@@ -106,7 +106,7 @@ function freshSlot(p: PlayerConn): 1 | 2 | 3 {
 }
 
 /** Solidity widened by active fire patches (goal tile stays reachable). */
-function fireBlocked(map: CompiledMap, zones: Array<{ pos: Vec2; radius: number }>, goal: Vec2): BlockedFn | undefined {
+function fireBlocked(map: CompiledMap, zones: { pos: Vec2; radius: number }[], goal: Vec2): BlockedFn | undefined {
   if (zones.length === 0) return undefined;
   const gtx = Math.floor(goal.x / TILE_SIZE);
   const gty = Math.floor(goal.y / TILE_SIZE);

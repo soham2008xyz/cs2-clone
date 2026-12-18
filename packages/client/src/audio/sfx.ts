@@ -2,7 +2,10 @@ import { play, type SynthParams } from './synth.js';
 import type { Vec2 } from '@cs2d/shared';
 
 /** A cue is one or more synth voices, optionally offset in time (seconds). */
-type Layer = { p: SynthParams; at?: number };
+interface Layer {
+  p: SynthParams;
+  at?: number;
+}
 
 const CUES = {
   // gunshots by weapon class: noise crack + a tonal thump

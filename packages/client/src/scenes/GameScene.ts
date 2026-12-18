@@ -217,19 +217,23 @@ export class GameScene extends Phaser.Scene {
     hotkey('MINUS', () => this.game.events.emit('hud:volume', changeVolume(-VOLUME_STEP)));
     hotkey('PLUS', () => this.game.events.emit('hud:volume', changeVolume(VOLUME_STEP))); // the =/+ key
     this.input.mouse?.disableContextMenu(); // right-click must not open the browser menu over the game
-    this.input.once('pointerdown', () => unlockAudio()); // browsers gate audio behind a gesture
-    hotkey('OPEN_BRACKET', () => this.conn.send({ t: 'team', team: 'T' }));
-    hotkey('CLOSED_BRACKET', () => this.conn.send({ t: 'team', team: 'CT' }));
-    this.game.events.on('buy', this.onBuy, this);
-    this.game.events.on('chat:send', this.onChatSend, this);
-    this.game.events.on('chat:toggle', this.onChatToggle, this);
-    this.game.events.on('buy:toggle', this.onBuyToggle, this);
+    this.input.once('pointerdown', unlockAudio); // browsers gate audio behind a gesture
+    hotkey('OPEN_BRACKET', () => {
+      this.conn.send({ t: 'team', team: 'T' });
+    });
+    hotkey('CLOSED_BRACKET', () => {
+      this.conn.send({ t: 'team', team: 'CT' });
+    });
+    this.game.events.on('buy', this.onBuy);
+    this.game.events.on('chat:send', this.onChatSend);
+    this.game.events.on('chat:toggle', this.onChatToggle);
+    this.game.events.on('buy:toggle', this.onBuyToggle);
     this.events.once('shutdown', () => {
       this.scale.off('resize', this.fitCamera);
-      this.game.events.off('buy', this.onBuy, this);
-      this.game.events.off('chat:send', this.onChatSend, this);
-      this.game.events.off('chat:toggle', this.onChatToggle, this);
-      this.game.events.off('buy:toggle', this.onBuyToggle, this);
+      this.game.events.off('buy', this.onBuy);
+      this.game.events.off('chat:send', this.onChatSend);
+      this.game.events.off('chat:toggle', this.onChatToggle);
+      this.game.events.off('buy:toggle', this.onBuyToggle);
       this.pingTimer?.destroy();
       this.clearReconnectTimer();
       this.clearSessionEndTimer();
@@ -295,7 +299,9 @@ export class GameScene extends Phaser.Scene {
         session.entry = undefined;
       }
     };
-    this.conn.onRoster = (msg) => this.applyRoster(msg.players);
+    this.conn.onRoster = (msg) => {
+      this.applyRoster(msg.players);
+    };
     this.conn.onSnapshot = (msg) => {
       this.buffer.push(msg);
       this.lastServerTick = msg.k;
@@ -358,7 +364,9 @@ export class GameScene extends Phaser.Scene {
         this.pingTimer = this.time.addEvent({
           delay: 2000,
           loop: true,
-          callback: () => this.conn.send({ t: 'ping', t0: performance.now() }),
+          callback: () => {
+            this.conn.send({ t: 'ping', t0: performance.now() });
+          },
         });
       })
       .catch((err: unknown) => {
@@ -450,18 +458,18 @@ export class GameScene extends Phaser.Scene {
     return p.isDown && p.leftButtonDown();
   }
 
-  private onChatSend(text: string): void {
+  private readonly onChatSend = (text: string): void => {
     this.conn.send({ t: 'chat', text });
-  }
+  };
 
-  private onChatToggle(open: boolean): void {
+  private readonly onChatToggle = (open: boolean): void => {
     this.chatOpen = open;
-  }
+  };
 
-  private onBuyToggle(open: boolean): void {
+  private readonly onBuyToggle = (open: boolean): void => {
     this.buyOpen = open;
     if (!open && this.attackHeld()) this.attackLatched = true;
-  }
+  };
 
   private nameOf(id: number): string {
     return this.roster.get(id)?.name ?? `#${id}`;
@@ -617,11 +625,11 @@ export class GameScene extends Phaser.Scene {
     this.explosionGlow(x, y, 260);
   }
 
-  private onBuy(item: string): void {
+  private readonly onBuy = (item: string): void => {
     this.conn.send({ t: 'buy', item });
     // the sound waits for the server to take the money, so a refused buy stays silent
     this.buyPendingUntil = this.time.now + BUY_CONFIRM_MS;
-  }
+  };
 
   /** Additive glow burst for HE / C4 detonations. */
   private explosionGlow(x: number, y: number, size: number): void {
@@ -687,7 +695,8 @@ export class GameScene extends Phaser.Scene {
   private applyRoster(entries: RosterEntry[]): void {
     this.roster = new Map(entries.map((e) => [e.id, e]));
     const prevTeam = this.myTeam;
-    if (this.roster.has(this.myId)) this.myTeam = this.roster.get(this.myId)!.team;
+    const mine = this.roster.get(this.myId);
+    if (mine) this.myTeam = mine.team;
     // our side decides every entity's layer (friend vs fog-masked enemy), so a change rebuilds them all
     const rebuildAll = this.myTeam !== prevTeam;
     for (const [id, e] of this.entities) {
@@ -748,7 +757,7 @@ export class GameScene extends Phaser.Scene {
     const firing = this.attackHeld();
     if (!firing) this.attackLatched = false;
     const attack = firing && !this.buyOpen && !this.attackLatched;
-    const held: Array<[boolean, number]> = [
+    const held: [boolean, number][] = [
       [this.keys.W.isDown, BTN.UP],
       [this.keys.S.isDown, BTN.DOWN],
       [this.keys.A.isDown, BTN.LEFT],
@@ -845,8 +854,8 @@ export class GameScene extends Phaser.Scene {
       this.spectateTarget = targetId;
       this.game.events.emit('hud:spectate', this.nameOf(targetId));
     }
-    const st = sampled.get(targetId)!;
-    return { x: st.x, y: st.y };
+    const st = sampled.get(targetId);
+    return st ? { x: st.x, y: st.y } : null;
   }
 
   /** Bomb rendering (dropped or planted, with an accelerating beep once planted). */

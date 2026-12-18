@@ -43,7 +43,7 @@ export function visibilityPolygon(
     const t = rayDistanceDir(origin, d, map, smokes, maxDist);
     const x = origin.x + d.x * t;
     const y = origin.y + d.y * t;
-    const pt = pts[i];
+    const pt = pts[i] as Vec2 | undefined; // a fresh or shorter `out` has holes
     if (pt) {
       pt.x = x;
       pt.y = y;
@@ -116,7 +116,7 @@ export function hasLineOfSight(
   to: Vec2,
   map: CompiledMap,
   smokes: readonly Occluder[] = [],
-  maxDist: number = Infinity,
+  maxDist = Infinity,
 ): boolean {
   const d = dist(from, to);
   if (d > maxDist) return false;

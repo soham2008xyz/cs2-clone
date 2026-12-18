@@ -1,5 +1,5 @@
 let logEl: HTMLElement | null = null; // null until the first initChat looks it up
-let inputEl: HTMLInputElement;
+let inputEl: HTMLInputElement | null = null; // null until the first initChat looks it up
 let onSend: ((text: string) => void) | null = null;
 let onToggle: ((open: boolean) => void) | null = null;
 let listenerAttached = false;
@@ -11,6 +11,7 @@ export const CHAT_MAX_LINES = 8;
 export const CHAT_LINE_TTL_MS = 10_000;
 
 function openChat(): void {
+  if (!inputEl) return;
   logEl?.classList.add('chat-open'); // show every kept line, even faded ones, while typing
   inputEl.style.display = 'block';
   inputEl.value = '';
@@ -20,8 +21,10 @@ function openChat(): void {
 
 function closeChat(): void {
   logEl?.classList.remove('chat-open');
-  inputEl.style.display = 'none';
-  inputEl.blur();
+  if (inputEl) {
+    inputEl.style.display = 'none';
+    inputEl.blur();
+  }
   onToggle?.(false);
 }
 
@@ -35,13 +38,13 @@ export function initChat(sendCb: (text: string) => void, toggleCb: (open: boolea
   onToggle = toggleCb;
   active = true;
   logEl = document.getElementById('chat-log');
-  inputEl = document.getElementById('chat-input') as HTMLInputElement;
+  inputEl = document.getElementById('chat-input') as HTMLInputElement | null;
   if (listenerAttached) return;
   listenerAttached = true;
 
   window.addEventListener('keydown', (e) => {
     if (!active) return;
-    if (document.activeElement === inputEl) {
+    if (inputEl && document.activeElement === inputEl) {
       // the Enter that confirms an IME word (Japanese, Chinese, Korean) must not send the line
       if (e.key === 'Enter' && !e.isComposing) {
         const text = inputEl.value.trim();

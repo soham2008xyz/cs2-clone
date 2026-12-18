@@ -30,7 +30,7 @@ export async function createRoomResponse({ ip, manager, limiter, timings, readBo
   }
   try {
     const body = (await readBody()) as { map?: string; backfillBots?: boolean; botDifficulty?: string };
-    const map = listMaps().includes(body.map ?? '') ? (body.map as string) : 'dust2';
+    const map = body.map !== undefined && listMaps().includes(body.map) ? body.map : 'dust2';
     const meta = manager.create(map, Boolean(body.backfillBots), timings, validDifficulty(body.botDifficulty), ip);
     return { status: 200, headers: {}, body: { code: meta.code, map: meta.map } };
   } catch (err) {

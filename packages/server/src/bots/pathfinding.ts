@@ -16,7 +16,7 @@ function octile(ax: number, ay: number, bx: number, by: number): number {
   return Math.SQRT2 * Math.min(dx, dy) + Math.abs(dx - dy);
 }
 
-const NEIGHBORS: Array<[number, number, number]> = [
+const NEIGHBORS: [number, number, number][] = [
   [1, 0, 1],
   [-1, 0, 1],
   [0, 1, 1],
@@ -87,7 +87,7 @@ class OpenHeap {
 /** Pop the open node with the lowest f score, skipping stale heap entries. Returns -1 when empty. */
 function popLowest(open: OpenHeap, nodes: Map<number, NodeRec>, closed: Set<number>): number {
   for (let e = open.pop(); e !== undefined; e = open.pop()) {
-    if (!closed.has(e.key) && nodes.get(e.key)!.f === e.f) return e.key;
+    if (!closed.has(e.key) && nodes.get(e.key)?.f === e.f) return e.key;
   }
   return -1;
 }
@@ -119,8 +119,9 @@ function expandNeighbors(state: SearchState, cur: NodeRec, curKey: number): void
     const tentativeG = cur.g + cost;
     const existing = nodes.get(nk);
     if (!existing || tentativeG < existing.g) {
-      nodes.set(nk, { tx: ntx, ty: nty, g: tentativeG, f: tentativeG + octile(ntx, nty, gtx, gty), parent: curKey });
-      open.push(nk, nodes.get(nk)!.f);
+      const f = tentativeG + octile(ntx, nty, gtx, gty);
+      nodes.set(nk, { tx: ntx, ty: nty, g: tentativeG, f, parent: curKey });
+      open.push(nk, f);
     }
   }
 }
@@ -130,7 +131,8 @@ function reconstructPath(nodes: Map<number, NodeRec>, goalKey: number, startKey:
   const path: Vec2[] = [];
   let k: number | null = goalKey;
   while (k !== null && k !== startKey) {
-    const n: NodeRec = nodes.get(k)!;
+    const n = nodes.get(k);
+    if (!n) break;
     path.push({ x: (n.tx + 0.5) * TILE_SIZE, y: (n.ty + 0.5) * TILE_SIZE });
     k = n.parent;
   }
@@ -154,16 +156,18 @@ export function findPath(map: CompiledMap, startPx: Vec2, goalPx: Vec2, isBlocke
 
   const nodes = new Map<number, NodeRec>();
   const startKey = nodeKey(stx, sty);
-  nodes.set(startKey, { tx: stx, ty: sty, g: 0, f: octile(stx, sty, gtx, gty), parent: null });
+  const start: NodeRec = { tx: stx, ty: sty, g: 0, f: octile(stx, sty, gtx, gty), parent: null };
+  nodes.set(startKey, start);
 
   const state: SearchState = { nodes, open: new OpenHeap(), closed: new Set<number>(), blocked, gtx, gty };
 
-  state.open.push(startKey, nodes.get(startKey)!.f);
+  state.open.push(startKey, start.f);
 
   for (let iter = 0; iter < MAX_ITERATIONS && state.open.size > 0; iter++) {
     const curKey = popLowest(state.open, nodes, state.closed);
     if (curKey === -1) break;
-    const cur = nodes.get(curKey)!;
+    const cur = nodes.get(curKey);
+    if (!cur) break;
     state.closed.add(curKey);
 
     if (cur.tx === gtx && cur.ty === gty) return reconstructPath(nodes, curKey, startKey);

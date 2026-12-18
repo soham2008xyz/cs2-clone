@@ -258,7 +258,7 @@ export class Room {
   }
 
   /** Active fire patches + a version counter so bots know when to repath around them. */
-  get fireInfo(): { version: number; zones: Array<{ pos: Vec2; radius: number }> } {
+  get fireInfo(): { version: number; zones: { pos: Vec2; radius: number }[] } {
     return {
       version: this.fireVersion,
       zones: [...this.fires.values()].map((f) => ({ pos: f.pos, radius: MOLOTOV_RADIUS })),

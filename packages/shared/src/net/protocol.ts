@@ -250,9 +250,9 @@ function validateInput(v: Record<string, unknown>): InputMsg | null {
   if (v.k !== undefined && !isNum(v.k)) return null;
   if (v.sp !== undefined && !isIntIn(v.sp, 0)) return null;
   const msg: InputMsg = { t: 'i', s: v.s, b: v.b as number, a: v.a };
-  if (v.w !== undefined) msg.w = v.w as number;
-  if (v.k !== undefined) msg.k = v.k as number;
-  if (v.sp !== undefined) msg.sp = v.sp as number;
+  if (v.w !== undefined) msg.w = v.w;
+  if (v.k !== undefined) msg.k = v.k;
+  if (v.sp !== undefined) msg.sp = v.sp;
   return msg;
 }
 
@@ -271,7 +271,7 @@ function validateFillBots(v: Record<string, unknown>): FillBotsMsg | null {
   if (v.perTeam !== undefined && !isNum(v.perTeam)) return null;
   if (v.difficulty !== undefined && (typeof v.difficulty !== 'string' || !DIFFICULTIES.has(v.difficulty))) return null;
   const msg: FillBotsMsg = { t: 'bots' };
-  if (v.perTeam !== undefined) msg.perTeam = v.perTeam as number;
+  if (v.perTeam !== undefined) msg.perTeam = v.perTeam;
   if (v.difficulty !== undefined) msg.difficulty = v.difficulty as FillBotsMsg['difficulty'];
   return msg;
 }

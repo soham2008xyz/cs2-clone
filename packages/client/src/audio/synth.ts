@@ -100,7 +100,7 @@ export function isMuted(): boolean {
 /** Fire one synth voice. `pan` −1..1, `gainScale` 0..1, `delay` seconds. */
 export function play(params: SynthParams, pan = 0, gainScale = 1, delay = 0): void {
   const c = ensureCtx();
-  if (c?.state !== 'running' || muted || gainScale <= 0) return;
+  if (c?.state !== 'running' || !master || muted || gainScale <= 0) return;
   const { type = 'square', freq = 440, slide = 1, duration = 0.1, attack = 0.005, volume = 0.3 } = params;
   const t0 = c.currentTime + delay;
 
@@ -110,7 +110,7 @@ export function play(params: SynthParams, pan = 0, gainScale = 1, delay = 0): vo
   g.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
   const panner = new StereoPannerNode(c, { pan });
   g.connect(panner);
-  panner.connect(master!);
+  panner.connect(master);
 
   if (type === 'noise') {
     const len = Math.max(1, Math.ceil(c.sampleRate * duration));

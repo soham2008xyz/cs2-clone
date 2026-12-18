@@ -50,7 +50,8 @@ export function generateTileset(scene: Phaser.Scene): void {
   const canvas = document.createElement('canvas');
   canvas.width = TILE_SIZE * count;
   canvas.height = TILE_SIZE;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2d canvas is not available');
   let seed = 1337;
   const rng = () => {
     seed = (seed * 16807) % 2147483647;

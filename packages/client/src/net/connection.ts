@@ -22,38 +22,44 @@ export class ConnectTimeoutError extends Error {
 
 const SERVER_MSG_TYPES: ReadonlySet<string> = new Set(['s', 'welcome', 'roster', 'chat', 'pong']);
 
+/** Default handler: a message nobody listens for is dropped. */
+const ignore = (): void => undefined;
+
 export class Connection {
-  private ws!: WebSocket;
-  onWelcome: (msg: WelcomeMsg) => void = () => {};
-  onSnapshot: (msg: SnapshotMsg) => void = () => {};
-  onRoster: (msg: RosterMsg) => void = () => {};
-  onChat: (msg: ChatBroadcastMsg) => void = () => {};
-  onPong: (msg: PongMsg) => void = () => {};
-  onClose: (code: number, reason: string) => void = () => {};
+  private ws: WebSocket | null = null;
+  onWelcome: (msg: WelcomeMsg) => void = ignore;
+  onSnapshot: (msg: SnapshotMsg) => void = ignore;
+  onRoster: (msg: RosterMsg) => void = ignore;
+  onChat: (msg: ChatBroadcastMsg) => void = ignore;
+  onPong: (msg: PongMsg) => void = ignore;
+  onClose: (code: number, reason: string) => void = ignore;
 
   connect(url: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.ws = new WebSocket(url);
+      const ws = new WebSocket(url);
+      this.ws = ws;
       let opened = false;
       // a dead host can leave the socket in CONNECTING for a long time
       const timer = setTimeout(() => {
         this.disconnect();
         reject(new ConnectTimeoutError(url));
       }, timeoutMs);
-      this.ws.onopen = () => {
+      ws.onopen = () => {
         clearTimeout(timer);
         opened = true;
         resolve();
       };
-      this.ws.onerror = () => {
+      ws.onerror = () => {
         clearTimeout(timer);
         if (opened) return; // an open socket's failure arrives as onClose
         // the rejection is the one report of a failed handshake: drop the close that follows
         this.disconnect();
         reject(new Error(`cannot reach ${url}`));
       };
-      this.ws.onclose = (ev) => this.onClose(ev.code, ev.reason);
-      this.ws.onmessage = (ev) => {
+      ws.onclose = (ev) => {
+        this.onClose(ev.code, ev.reason);
+      };
+      ws.onmessage = (ev) => {
         // one bad frame (or a handler choking on a newer server's data) must not
         // take the socket's message loop down with it
         try {
@@ -80,7 +86,7 @@ export class Connection {
   }
 
   send(msg: ClientMsg): void {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(encode(msg));
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encode(msg));
   }
 
   disconnect(): void {

@@ -126,37 +126,39 @@ export class HudScene extends Phaser.Scene {
     });
     keyboard.on('keyup-TAB', () => this.scorePanel.setVisible(false));
 
-    this.game.events.on('hud:self', this.onSelf, this);
-    this.game.events.on('hud:kill', this.onKill, this);
-    this.game.events.on('hud:hitmarker', this.onHitmarker, this);
-    this.game.events.on('hud:hurt', this.onHurt, this);
-    this.game.events.on('hud:banner', this.onBanner, this);
-    this.game.events.on('hud:roster', this.onRoster, this);
-    this.game.events.on('hud:spectate', this.onSpectate, this);
-    this.game.events.on('hud:ping', this.onPing, this);
-    this.game.events.on('hud:matchend', this.onMatchEnd, this);
-    this.game.events.on('chat:toggle', this.onChatToggle, this);
+    this.game.events.on('hud:self', this.onSelf);
+    this.game.events.on('hud:kill', this.onKill);
+    this.game.events.on('hud:hitmarker', this.onHitmarker);
+    this.game.events.on('hud:hurt', this.onHurt);
+    this.game.events.on('hud:banner', this.onBanner);
+    this.game.events.on('hud:roster', this.onRoster);
+    this.game.events.on('hud:spectate', this.onSpectate);
+    this.game.events.on('hud:ping', this.onPing);
+    this.game.events.on('hud:matchend', this.onMatchEnd);
+    this.game.events.on('chat:toggle', this.onChatToggle);
     this.game.events.on('hud:mute', this.onMute);
     this.game.events.on('hud:volume', this.onVolume);
     // Phaser re-emits window blur; a Tab held while alt-tabbing away never sends its keyup
     this.game.events.on('blur', this.onBlur);
     this.events.once('shutdown', () => {
-      this.game.events.off('hud:self', this.onSelf, this);
-      this.game.events.off('hud:kill', this.onKill, this);
-      this.game.events.off('hud:hitmarker', this.onHitmarker, this);
-      this.game.events.off('hud:hurt', this.onHurt, this);
-      this.game.events.off('hud:banner', this.onBanner, this);
-      this.game.events.off('hud:roster', this.onRoster, this);
-      this.game.events.off('hud:spectate', this.onSpectate, this);
-      this.game.events.off('hud:ping', this.onPing, this);
-      this.game.events.off('hud:matchend', this.onMatchEnd, this);
-      this.game.events.off('chat:toggle', this.onChatToggle, this);
+      this.game.events.off('hud:self', this.onSelf);
+      this.game.events.off('hud:kill', this.onKill);
+      this.game.events.off('hud:hitmarker', this.onHitmarker);
+      this.game.events.off('hud:hurt', this.onHurt);
+      this.game.events.off('hud:banner', this.onBanner);
+      this.game.events.off('hud:roster', this.onRoster);
+      this.game.events.off('hud:spectate', this.onSpectate);
+      this.game.events.off('hud:ping', this.onPing);
+      this.game.events.off('hud:matchend', this.onMatchEnd);
+      this.game.events.off('chat:toggle', this.onChatToggle);
       this.game.events.off('hud:mute', this.onMute);
       this.game.events.off('hud:volume', this.onVolume);
       this.game.events.off('blur', this.onBlur);
     });
 
-    this.scale.on('resize', () => this.layout());
+    this.scale.on('resize', () => {
+      this.layout();
+    });
     this.layout();
   }
 
@@ -189,7 +191,7 @@ export class HudScene extends Phaser.Scene {
     this.buyPanel?.destroy();
     this.buyPanel = this.add.container(this.scale.width / 2, this.scale.height / 2).setVisible(this.buyOpen);
 
-    const items: Array<{ id: string; label: string; price: number }> = [];
+    const items: { id: string; label: string; price: number }[] = [];
     for (const w of Object.values(WEAPONS)) {
       if (w.cls === 'knife') continue;
       if (w.team && w.team !== team) continue;
@@ -294,33 +296,33 @@ export class HudScene extends Phaser.Scene {
     this.scorePanel.setVisible(false);
   };
 
-  private onChatToggle(open: boolean): void {
+  private readonly onChatToggle = (open: boolean): void => {
     this.chatOpen = open;
-  }
+  };
 
-  private onRoster(entries: RosterEntry[]): void {
+  private readonly onRoster = (entries: RosterEntry[]): void => {
     this.roster = entries;
     if (this.scorePanel.visible) this.updateScoreboard();
-  }
+  };
 
-  private onSpectate(name: string | null): void {
+  private readonly onSpectate = (name: string | null): void => {
     this.spectateText.setText(name ? `SPECTATING ${name}  (SPACE to cycle)` : '');
-  }
+  };
 
-  private onBanner(b: { text: string; color: string; ttl: number }): void {
+  private readonly onBanner = (b: { text: string; color: string; ttl: number }): void => {
     this.bannerText.setText(b.text).setColor(b.color).setVisible(true);
     this.bannerUntil = this.time.now + b.ttl;
-  }
+  };
 
-  private onHitmarker(): void {
+  private readonly onHitmarker = (): void => {
     this.hitmarkerUntil = this.time.now + 90;
-  }
+  };
 
-  private onPing(ms: number): void {
+  private readonly onPing = (ms: number): void => {
     this.pingText.setText(`${ms}ms`);
-  }
+  };
 
-  private onMatchEnd(payload: { winner: TeamId; roster: RosterEntry[] }): void {
+  private readonly onMatchEnd = (payload: { winner: TeamId; roster: RosterEntry[] }): void => {
     this.matchEndPanel.removeAll(true);
     const width = 380;
     const sorted = [...payload.roster].sort((a, b) => b.k - a.k);
@@ -343,9 +345,9 @@ export class HudScene extends Phaser.Scene {
     });
     this.matchEndPanel.setVisible(true);
     this.layout();
-  }
+  };
 
-  private onSelf(payload: SelfPayload): void {
+  private readonly onSelf = (payload: SelfPayload): void => {
     const teamChanged = this.lastSelf?.team !== payload.team;
     this.lastSelf = payload;
     if (teamChanged) this.buildBuyPanel(payload.team);
@@ -354,7 +356,7 @@ export class HudScene extends Phaser.Scene {
     this.hpText.setText(hpLabel(hp, alive, me));
     if (me) this.updateSelfState(me);
     if (match) this.updateMatchState(match, me, alive);
-  }
+  };
 
   private updateSelfState(me: SelfState): void {
     this.moneyText.setText(`$ ${me.money}${me.buy ? '  [B] BUY' : ''}`);
@@ -431,7 +433,7 @@ export class HudScene extends Phaser.Scene {
     this.timerShown = { text, color };
   }
 
-  private onKill(k: { killer: string; victim: string; weapon: string; meKiller: boolean; meVictim: boolean }): void {
+  private readonly onKill = (k: { killer: string; victim: string; weapon: string; meKiller: boolean; meVictim: boolean }): void => {
     const color = killfeedColor(k);
     const line = k.killer ? `${k.killer}  [${k.weapon}]  ${k.victim}` : `☠  [${k.weapon}]  ${k.victim}`;
     const t = this.add
@@ -439,12 +441,12 @@ export class HudScene extends Phaser.Scene {
       .setOrigin(1, 0)
       .setShadow(1, 1, '#000', 2);
     this.killfeed.push({ text: t, until: this.time.now + 6000 });
-  }
+  };
 
-  private onHurt(_damage: number): void {
+  private readonly onHurt = (): void => {
     this.hurtOverlay.setFillStyle(0xaa0000, 0.28);
     this.tweens.add({ targets: this.hurtOverlay, fillAlpha: 0, duration: 350 });
-  }
+  };
 
   update(): void {
     const now = this.time.now;

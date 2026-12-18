@@ -89,7 +89,9 @@ function renderRooms(
     if (btn.textContent !== btnText) btn.textContent = btnText;
     btn.dataset.full = full ? '1' : '';
     btn.disabled = full || busy;
-    btn.onclick = () => onJoin(r.code, r.map);
+    btn.onclick = () => {
+      onJoin(r.code, r.map);
+    };
     return row;
   });
   // only touch the DOM when the order or membership changed: moving a focused node blurs it

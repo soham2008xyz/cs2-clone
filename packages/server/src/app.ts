@@ -63,7 +63,7 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
         const body = Buffer.concat(chunks).toString('utf8');
         resolve(body ? JSON.parse(body) : {});
       } catch (e) {
-        reject(e);
+        reject(e instanceof Error ? e : new Error(String(e)));
       }
     });
     req.on('error', (e) => {
@@ -105,7 +105,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     createLimiter.prune();
   }, REAP_INTERVAL_MS);
 
-  const http = createServer(async (req, res) => {
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = parseRequestUrl(req.url);
 
     if (req.method === 'OPTIONS') {
@@ -134,6 +134,15 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     }
 
     await serveClient(clientDist, req, res, url.pathname);
+  };
+
+  const http = createServer((req, res) => {
+    handleRequest(req, res).catch((err: unknown) => {
+      // a failed request must not become an unhandled rejection that ends the process
+      console.warn(`[http] request failed: ${err instanceof Error ? err.message : String(err)}`);
+      if (!res.headersSent) res.writeHead(500, cors);
+      res.end();
+    });
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_BYTES });
@@ -265,7 +274,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     for (const client of wss.clients) client.terminate();
     return new Promise((resolveClose) => {
       wss.close(() => {
-        http.close(() => resolveClose());
+        http.close(() => {
+          resolveClose();
+        });
         http.closeAllConnections();
       });
     });
