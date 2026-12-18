@@ -78,6 +78,23 @@ kbd {
   white-space: nowrap;
 }
 
+/* Skip link: off-screen until focused */
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -3rem;
+  z-index: 10;
+  padding: 0.5rem 0.9rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
 /* Top bar */
 .topbar {
   display: flex;
@@ -372,8 +389,15 @@ main {
     grid-template-columns: 1fr;
   }
 
-  .topbar nav a:not(:last-child) {
-    display: none;
+  /* keep every link: the nav drops under the brand and wraps */
+  .topbar {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .topbar nav {
+    width: 100%;
+    gap: 0.4rem 1rem;
   }
 
   .btn {

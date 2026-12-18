@@ -120,6 +120,12 @@ let removeVisibilityListener: (() => void) | null = null;
 
 let resume: ((error?: string) => void) | null = null;
 
+/** True when the device has no fine pointer (no mouse or trackpad), such as a phone or tablet. */
+export function isTouchOnly(): boolean {
+  if (typeof window.matchMedia !== 'function') return false;
+  return !window.matchMedia('(any-pointer: fine)').matches;
+}
+
 /** Back to the menu after a match: shows an optional message, refreshes the room list at once and restarts polling. */
 export function resumeMenu(error = ''): void {
   resume?.(error);
@@ -127,6 +133,7 @@ export function resumeMenu(error = ''): void {
 
 /** Wires the DOM menu overlay; calls onStart() once a room is chosen and session is populated. */
 export function initMenu(onStart: () => void): void {
+  el('menu-touch-note')?.toggleAttribute('hidden', !isTouchOnly());
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
   let polling = false; // the menu is showing (not in a match); polling also needs a visible tab
   let pollErrorShown = false; // the error line holds the poll's own message, which a good poll clears

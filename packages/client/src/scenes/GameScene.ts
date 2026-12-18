@@ -216,6 +216,7 @@ export class GameScene extends Phaser.Scene {
     hotkey('M', () => this.game.events.emit('hud:mute', toggleMute()));
     hotkey('MINUS', () => this.game.events.emit('hud:volume', changeVolume(-VOLUME_STEP)));
     hotkey('PLUS', () => this.game.events.emit('hud:volume', changeVolume(VOLUME_STEP))); // the =/+ key
+    this.input.mouse?.disableContextMenu(); // right-click must not open the browser menu over the game
     this.input.once('pointerdown', () => unlockAudio()); // browsers gate audio behind a gesture
     hotkey('OPEN_BRACKET', () => this.conn.send({ t: 'team', team: 'T' }));
     hotkey('CLOSED_BRACKET', () => this.conn.send({ t: 'team', team: 'CT' }));
@@ -336,7 +337,7 @@ export class GameScene extends Phaser.Scene {
       this.onConnectionLost(code, reason);
     };
     this.conn.onChat = (msg) => {
-      appendChatLine(msg.from, msg.text, teamChatColor(msg.team));
+      appendChatLine(msg.from, msg.text, teamChatColor(msg.team), msg.team ?? '');
     };
     this.conn.onPong = (msg) => {
       this.game.events.emit('hud:ping', Math.round(performance.now() - msg.t0));
@@ -417,7 +418,7 @@ export class GameScene extends Phaser.Scene {
   private onPauseClose(): void {
     this.paused = false;
     // a click held while closing the panel must not turn into a shot
-    if (this.input.activePointer.isDown) this.attackLatched = true;
+    if (this.attackHeld()) this.attackLatched = true;
   }
 
   /** Shows why the session ended, then hands the player back to the menu (once). */
@@ -443,6 +444,12 @@ export class GameScene extends Phaser.Scene {
     this.sessionEndTimer = null;
   }
 
+  /** Only the left button fires: right and middle clicks do nothing. */
+  private attackHeld(): boolean {
+    const p = this.input.activePointer;
+    return p.isDown && p.leftButtonDown();
+  }
+
   private onChatSend(text: string): void {
     this.conn.send({ t: 'chat', text });
   }
@@ -453,7 +460,7 @@ export class GameScene extends Phaser.Scene {
 
   private onBuyToggle(open: boolean): void {
     this.buyOpen = open;
-    if (!open && this.input.activePointer.isDown) this.attackLatched = true;
+    if (!open && this.attackHeld()) this.attackLatched = true;
   }
 
   private nameOf(id: number): string {
@@ -738,8 +745,9 @@ export class GameScene extends Phaser.Scene {
   private pollButtons(): number {
     if (this.chatOpen || this.paused) return 0;
     // clicks belong to the buy menu while it is open; a click held across its close stays muted
-    if (!this.input.activePointer.isDown) this.attackLatched = false;
-    const attack = this.input.activePointer.isDown && !this.buyOpen && !this.attackLatched;
+    const firing = this.attackHeld();
+    if (!firing) this.attackLatched = false;
+    const attack = firing && !this.buyOpen && !this.attackLatched;
     const held: Array<[boolean, number]> = [
       [this.keys.W.isDown, BTN.UP],
       [this.keys.S.isDown, BTN.DOWN],

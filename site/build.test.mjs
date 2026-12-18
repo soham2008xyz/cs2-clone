@@ -133,6 +133,8 @@ test('build writes a complete page from the real README', () => {
       'og:image is absolute, as link-preview crawlers require',
     );
     assert.ok(!/\{\{[A-Z_]+\}\}/.test(html), 'no placeholders left');
+    assert.match(html, /<body>\s*<a class="skip-link" href="#top">/, 'skip link is the first thing to tab to');
+    assert.ok(html.includes('<main id="top">'), 'skip link target exists');
     for (const asset of ['styles.css', 'img/fog.jpg', 'img/spawn.jpg', 'img/buy.jpg', 'img/menu.jpg', '.nojekyll']) {
       assert.ok(existsSync(join(outDir, asset)), `${asset} copied`);
     }
