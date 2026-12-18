@@ -281,76 +281,62 @@ export function parseClientMsg(raw: string): ClientMsg | null {
 const isAnyStr = (v: unknown): v is string => typeof v === 'string';
 const optNum = (v: unknown): boolean => v === undefined || isNum(v);
 const optStr = (v: unknown): boolean => v === undefined || isAnyStr(v);
+/** A field check, shaped like `optNum`. */
+type Check = typeof optNum;
 
-/** Tuple of at least `kinds.length` entries; 'n' slots hold finite numbers, 's' slots strings. */
-function isTuple(v: unknown, kinds: string): boolean {
-  if (!Array.isArray(v) || v.length < kinds.length) return false;
-  for (let i = 0; i < kinds.length; i++) {
-    if (kinds[i] === 'n' ? !isNum(v[i]) : !isAnyStr(v[i])) return false;
-  }
-  return true;
-}
+/** Array of at least `slots.length` entries, each passing the check in its slot. */
+const isTuple = (v: unknown, slots: readonly Check[]): boolean =>
+  Array.isArray(v) && v.length >= slots.length && slots.every((ok, i) => ok(v.at(i)));
 
 /** Absent, or an array whose every entry passes `ok`. One pass, no copies. */
-function optArrayOf(v: unknown, ok: (item: unknown) => boolean): boolean {
-  if (v === undefined) return true;
-  if (!Array.isArray(v)) return false;
-  for (const item of v) if (!ok(item)) return false;
-  return true;
-}
+const optArrayOf = (v: unknown, ok: Check): boolean => v === undefined || (Array.isArray(v) && v.every(ok));
 
-const PLAYER_SNAP = 'nnnnnns';
-const GROUND_ITEM = 'nsnn';
-const NADE_SNAP = 'nsnn';
-const ZONE_SNAP = 'nsnnnn';
+const PLAYER_SNAP: readonly Check[] = [isNum, isNum, isNum, isNum, isNum, isNum, isAnyStr]; // id x y aim hp flags weapon
+const KIND_AT: readonly Check[] = [isNum, isAnyStr, isNum, isNum]; // GroundItem and NadeSnap: id kind x y
+const ZONE_SNAP: readonly Check[] = [isNum, isAnyStr, isNum, isNum, isNum, isNum];
+const BOMB: readonly Check[] = [isNum, isNum, isNum];
 
-const isPlayerSnap = (v: unknown): boolean => isTuple(v, PLAYER_SNAP);
-const isGroundItem = (v: unknown): boolean => isTuple(v, GROUND_ITEM);
-const isNadeSnap = (v: unknown): boolean => isTuple(v, NADE_SNAP);
-const isZoneSnap = (v: unknown): boolean => isTuple(v, ZONE_SNAP);
-const isEvent = (v: unknown): boolean => isObj(v) && isAnyStr(v.e);
+const isPlayerSnap: Check = (v) => isTuple(v, PLAYER_SNAP);
+const isKindAt: Check = (v) => isTuple(v, KIND_AT);
+const isZoneSnap: Check = (v) => isTuple(v, ZONE_SNAP);
+const isEvent: Check = (v) => isObj(v) && isAnyStr(v.e);
 
 function isMatchSnap(v: unknown): boolean {
   if (!isObj(v)) return false;
   if (!isAnyStr(v.ph) || !isNum(v.end) || !isNum(v.rn) || !isNum(v.st) || !isNum(v.sct)) return false;
-  return (v.bomb === undefined || isTuple(v.bomb, 'nnn')) && optNum(v.prog);
+  return (v.bomb === undefined || isTuple(v.bomb, BOMB)) && optNum(v.prog);
 }
 
-function isSelfState(v: unknown): boolean {
-  if (!isObj(v)) return false;
-  if (!isNum(v.ammo) || !isNum(v.reserve) || !isNum(v.armor) || !isNum(v.money)) return false;
-  if (!isNum(v.slot) || !isNum(v.reload) || !isAnyStr(v.weapon)) return false;
-  return optStr(v.pw) && optStr(v.sw) && optNum(v.cd) && optNum(v.blind) && optArrayOf(v.nades, isAnyStr);
-}
+const hasSelfNumbers = (v: Record<string, unknown>): boolean =>
+  [v.ammo, v.reserve, v.armor, v.money, v.slot, v.reload].every(isNum);
 
-function isSnapshot(v: Record<string, unknown>): boolean {
-  if (!isNum(v.k) || !isNum(v.a) || !Array.isArray(v.p)) return false;
-  if (!optArrayOf(v.p, isPlayerSnap)) return false;
-  if (v.m !== undefined && !isMatchSnap(v.m)) return false;
-  if (!optArrayOf(v.g, isGroundItem) || !optArrayOf(v.n, isNadeSnap) || !optArrayOf(v.z, isZoneSnap)) return false;
-  if (v.me !== undefined && !isSelfState(v.me)) return false;
-  return optArrayOf(v.ev, isEvent);
-}
+const hasSelfOptionals = (v: Record<string, unknown>): boolean =>
+  optStr(v.pw) && optStr(v.sw) && optNum(v.cd) && optNum(v.blind) && optArrayOf(v.nades, isAnyStr);
 
-const isRosterEntry = (v: unknown): boolean =>
-  isObj(v) && isNum(v.id) && isAnyStr(v.name) && isTeam(v.team) && isNum(v.k) && isNum(v.d);
+const isSelfState: Check = (v) => isObj(v) && isAnyStr(v.weapon) && hasSelfNumbers(v) && hasSelfOptionals(v);
 
-function isServerShape(v: Record<string, unknown>): boolean {
-  switch (v.t) {
-    case 's':
-      return isSnapshot(v);
-    case 'welcome':
-      return isNum(v.id) && isAnyStr(v.map) && isNum(v.tick) && optNum(v.pv) && optStr(v.rt);
-    case 'roster':
-      return Array.isArray(v.players) && optArrayOf(v.players, isRosterEntry);
-    case 'chat':
-      return isAnyStr(v.from) && isAnyStr(v.text) && (v.team === null || isTeam(v.team));
-    case 'pong':
-      return isNum(v.t0);
-    default:
-      return false;
-  }
-}
+const hasSnapshotLists = (v: Record<string, unknown>): boolean =>
+  optArrayOf(v.g, isKindAt) && optArrayOf(v.n, isKindAt) && optArrayOf(v.z, isZoneSnap) && optArrayOf(v.ev, isEvent);
+
+const isSnapshot = (v: Record<string, unknown>): boolean =>
+  isNum(v.k) &&
+  isNum(v.a) &&
+  Array.isArray(v.p) &&
+  v.p.every(isPlayerSnap) &&
+  (v.m === undefined || isMatchSnap(v.m)) &&
+  (v.me === undefined || isSelfState(v.me)) &&
+  hasSnapshotLists(v);
+
+const isRosterEntry: Check = (v) => isObj(v) && isNum(v.id) && isAnyStr(v.name) && isTeam(v.team) && isNum(v.k) && isNum(v.d);
+
+/** Shape check per server message type. */
+const SERVER_SHAPES = new Map<unknown, (v: Record<string, unknown>) => boolean>([
+  ['s', isSnapshot],
+  ['welcome', (v) => isNum(v.id) && isAnyStr(v.map) && isNum(v.tick) && optNum(v.pv) && optStr(v.rt)],
+  ['roster', (v) => Array.isArray(v.players) && v.players.every(isRosterEntry)],
+  ['chat', (v) => isAnyStr(v.from) && isAnyStr(v.text) && (v.team === null || isTeam(v.team))],
+  ['pong', (v) => isNum(v.t0)],
+]);
 
 /**
  * Check a decoded server frame against the `ServerMsg` shape: the type of
@@ -359,5 +345,7 @@ function isServerShape(v: Record<string, unknown>): boolean {
  * Unknown extra fields pass through.
  */
 export function validateServerMsg(v: unknown): ServerMsg | null {
-  return isObj(v) && isServerShape(v) ? (v as unknown as ServerMsg) : null;
+  if (!isObj(v)) return null;
+  const shape = SERVER_SHAPES.get(v.t);
+  return shape?.(v) ? (v as unknown as ServerMsg) : null;
 }
