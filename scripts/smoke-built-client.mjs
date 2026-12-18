@@ -18,20 +18,24 @@ async function checkPage(base) {
   return markup;
 }
 
-/** Every same-origin script the page loads must be served, and one must be an /assets/*.js bundle. */
-async function checkScripts(base, markup) {
+/** Same-origin scripts in the page; one must be an /assets/*.js bundle. */
+function pageScripts(markup) {
   const scripts = [...markup.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]).filter((src) => src.startsWith('/'));
   if (!scripts.some((src) => BUNDLE.test(src))) {
     throw new Error(`index.html points at no /assets/*.js bundle (scripts: ${scripts.join(', ') || 'none'})`);
   }
-  for (const src of scripts) {
-    const res = await fetch(`${base}${src}`);
-    const size = (await res.text()).length;
-    if (!res.ok) throw new Error(`GET ${src} returned ${res.status}`);
-    if (!typeOf(res).startsWith('text/javascript')) throw new Error(`GET ${src} content-type is ${typeOf(res) || '(none)'}`);
-    if (size === 0) throw new Error(`GET ${src} is empty`);
-    console.log(`✓ GET ${src} served JavaScript (${size} bytes)`);
-  }
+  return scripts;
+}
+
+/** Fetches one script; returns why it is broken, or null if it is served as non-empty JavaScript. */
+async function scriptProblem(base, src) {
+  const res = await fetch(`${base}${src}`);
+  const size = (await res.text()).length;
+  if (!res.ok) return `GET ${src} returned ${res.status}`;
+  if (!typeOf(res).startsWith('text/javascript')) return `GET ${src} content-type is ${typeOf(res) || '(none)'}`;
+  if (size === 0) return `GET ${src} is empty`;
+  console.log(`✓ GET ${src} served JavaScript (${size} bytes)`);
+  return null;
 }
 
 /** An unknown path falls back to the app shell, not a 404 (SPA routing). */
@@ -47,7 +51,10 @@ const srv = await spawnServer().catch((e) => {
 });
 const base = `http://localhost:${srv.port}`;
 try {
-  await checkScripts(base, await checkPage(base));
+  for (const src of pageScripts(await checkPage(base))) {
+    const problem = await scriptProblem(base, src);
+    if (problem) throw new Error(problem);
+  }
   await checkFallback(base);
   console.log('\nBUILT CLIENT SMOKE TEST PASSED');
 } catch (e) {
