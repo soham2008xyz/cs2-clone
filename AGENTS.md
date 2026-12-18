@@ -34,7 +34,7 @@
 ## Build, CI, deploy quirks
 
 - CI (`.github/workflows/test.yml`, Node 24) installs with `npm ci --ignore-scripts`. It skips the esbuild postinstall on purpose.
-- CI then runs `test:coverage`, `typecheck` (all packages, tests included) and `test:integration`.
+- CI then runs `test:coverage`, `typecheck` (all packages, tests included), `lint` and `test:integration`.
 - After that, CI builds the client and runs `test:smoke`.
 - `SONAR_TOKEN` is set only on the token check and scan steps, never job-wide.
 - The Sonar scan runs only if the token is set, so PRs from forks skip it.

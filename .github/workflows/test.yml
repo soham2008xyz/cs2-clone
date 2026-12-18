@@ -42,6 +42,10 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # Same rules Codacy runs (eslint.config.mjs). Errors fail the job; warnings only report.
+      - name: Lint
+        run: npm run lint
+
       # Bot matches run on every registered map (see scripts/integration-bots.mjs)
       - name: Run integration tests
         run: npm run test:integration
