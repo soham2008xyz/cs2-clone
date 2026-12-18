@@ -33,5 +33,5 @@ function run(name) {
 const results = await Promise.all(SCRIPTS.map(run));
 const failed = results.filter((r) => r.code !== 0);
 console.log(`\n===== integration: ${SCRIPTS.length - failed.length}/${SCRIPTS.length} passed in ${secs()}s =====`);
-for (const r of failed) console.error(`✗ ${r.name} exited with ${r.signal ?? `code ${r.code}`}`);
+for (const r of failed) console.error(`✗ ${r.name} exited with ${r.signal ?? 'code ' + r.code}`);
 process.exitCode = failed.length ? 1 : 0;
