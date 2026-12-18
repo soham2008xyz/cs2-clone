@@ -54,7 +54,7 @@ import {
 } from './room/types.js';
 
 export { AFK_CLOSE_CODE } from './room/afk.js';
-export { activeWeapon, RoomFullError, type PlayerConn, type RoomTimings, type WeaponSlot } from './room/types.js';
+export { activeWeapon, RoomFullError, slotOf, type PlayerConn, type RoomTimings, type WeaponSlot } from './room/types.js';
 
 const SNAPSHOT_EVERY = Math.round(TICK_RATE / SNAPSHOT_RATE);
 const NO_SEND_LIMITS: SendBufferLimits = { maxBytes: 0, kickMs: 0 };
