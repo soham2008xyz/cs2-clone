@@ -220,7 +220,6 @@ const isButtons = (v: unknown): v is number => isIntIn(v, 0) && (v & ~BTN_MASK) 
 const isDifficulty = (v: unknown): v is NonNullable<FillBotsMsg['difficulty']> => typeof v === 'string' && DIFFICULTIES.has(v);
 
 /** A check for each optional field a message may carry. */
-// eslint-disable-next-line no-unused-vars -- a parameter name in a function type is never 'used'
 type OptionalChecks = Record<string, (v: unknown) => boolean>;
 
 /**
@@ -256,7 +255,6 @@ function validateJoin(v: Record<string, unknown>): JoinMsg | null {
 const validateFillBots = (v: Record<string, unknown>): FillBotsMsg | null => withOptional<FillBotsMsg>({ t: 'bots' }, v, FILL_BOTS_OPTIONAL);
 
 /** One validator per client message type, keyed by its `t`. */
-// eslint-disable-next-line no-unused-vars -- a parameter name in a function type is never 'used'
 const VALIDATORS = new Map<string, (v: Record<string, unknown>) => ClientMsg | null>([
   ['join', validateJoin],
   ['i', validateInput],

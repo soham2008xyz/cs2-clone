@@ -27,11 +27,6 @@ const NODE_GLOBALS = readonly([
 
 export default [
   {
-    // Some files keep `eslint-disable-next-line no-unused-vars` for Codacy's default patterns,
-    // which apply until this file is switched on. Drop those comments, and this option, after that.
-    linterOptions: { reportUnusedDisableDirectives: 'off' },
-  },
-  {
     ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**', '.agents/**', '.claude/**', 'packages/client/public/**'],
   },
   js.configs.recommended,

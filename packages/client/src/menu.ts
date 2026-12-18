@@ -58,7 +58,6 @@ function createRoomRow(): RoomRow {
 function renderRooms(
   rooms: RoomListing[],
   rowsByCode: Map<string, RoomRow>,
-  // eslint-disable-next-line no-unused-vars -- `code` and `map` name the callback's parameters in its type; core no-unused-vars misreads them
   onJoin: (code: string, map: string) => void,
   busy: boolean,
 ): void {
