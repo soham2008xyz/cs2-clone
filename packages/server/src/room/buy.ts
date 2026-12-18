@@ -49,19 +49,27 @@ export function handleBuy(room: Room, id: number, item: string): void {
 }
 
 function buyEquipment(p: PlayerConn, item: 'kevlar' | 'helmet' | 'kit'): void {
-  if (item === 'kevlar') {
-    if (p.money < PRICE_KEVLAR || p.armor >= 100) return;
-    p.money -= PRICE_KEVLAR;
-    p.armor = 100;
-  } else if (item === 'helmet') {
-    if (p.hasHelmet || p.armor <= 0 || p.money < PRICE_HELMET) return;
-    p.money -= PRICE_HELMET;
-    p.hasHelmet = true;
-  } else {
-    if (p.team !== 'CT' || p.hasKit || p.money < PRICE_DEFUSE_KIT) return;
-    p.money -= PRICE_DEFUSE_KIT;
-    p.hasKit = true;
-  }
+  if (item === 'kevlar') buyKevlar(p);
+  else if (item === 'helmet') buyHelmet(p);
+  else buyKit(p);
+}
+
+function buyKevlar(p: PlayerConn): void {
+  if (p.money < PRICE_KEVLAR || p.armor >= 100) return;
+  p.money -= PRICE_KEVLAR;
+  p.armor = 100;
+}
+
+function buyHelmet(p: PlayerConn): void {
+  if (p.hasHelmet || p.armor <= 0 || p.money < PRICE_HELMET) return;
+  p.money -= PRICE_HELMET;
+  p.hasHelmet = true;
+}
+
+function buyKit(p: PlayerConn): void {
+  if (p.team !== 'CT' || p.hasKit || p.money < PRICE_DEFUSE_KIT) return;
+  p.money -= PRICE_DEFUSE_KIT;
+  p.hasKit = true;
 }
 
 function buyGrenade(p: PlayerConn, item: string, grenadeDef: (typeof GRENADES)[GrenadeKind]): void {

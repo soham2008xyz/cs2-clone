@@ -134,7 +134,8 @@ function respawnForRound(room: Room, p: PlayerConn, spawnIndex: number, freshEco
 export function endRound(room: Room, reason: RoundEndReason): void {
   const { winner, winnerMoney, loserMoney, streaks } = roundPayout(reason, room.streaks, room.bombWasPlanted);
   room.streaks = streaks;
-  room.score[winner]++;
+  if (winner === 'T') room.score.T++;
+  else room.score.CT++;
 
   for (const p of room.players.values()) {
     p.money = clampMoney(p.money + roundIncome(p, winner, reason, winnerMoney, loserMoney));
@@ -194,13 +195,27 @@ export function resetToWarmup(room: Room): void {
 }
 
 export function checkWinConditions(room: Room): void {
+  const reason = roundOverReason(room);
+  if (reason === 'bomb_exploded') explodeBomb(room); // damages players, then ends the round
+  else if (reason) endRound(room, reason);
+}
+
+/** Why the round is over this tick, or null while it goes on. */
+function roundOverReason(room: Room): RoundEndReason | null {
   if (room.phase === 'live') {
-    if (teamPlayers(room, 'T').length > 0 && aliveCount(room, 'T') === 0) return endRound(room, 'elimination_ct');
-    if (teamPlayers(room, 'CT').length > 0 && aliveCount(room, 'CT') === 0) return endRound(room, 'elimination_t');
-    if (room.tick >= room.phaseEndTick) return endRound(room, 'time');
-  } else if (room.phase === 'planted') {
-    // Ts dying does NOT end the round — the bomb must be resolved
-    if (teamPlayers(room, 'CT').length > 0 && aliveCount(room, 'CT') === 0) return endRound(room, 'elimination_t');
-    if (room.tick >= room.bomb.explodeTick) return explodeBomb(room);
+    if (wipedOut(room, 'T')) return 'elimination_ct';
+    if (wipedOut(room, 'CT')) return 'elimination_t';
+    return room.tick >= room.phaseEndTick ? 'time' : null;
   }
+  if (room.phase === 'planted') {
+    // Ts dying does NOT end the round — the bomb must be resolved
+    if (wipedOut(room, 'CT')) return 'elimination_t';
+    return room.tick >= room.bomb.explodeTick ? 'bomb_exploded' : null;
+  }
+  return null;
+}
+
+/** The team has players and none of them is alive. */
+function wipedOut(room: Room, team: TeamId): boolean {
+  return teamPlayers(room, team).length > 0 && aliveCount(room, team) === 0;
 }

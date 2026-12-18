@@ -65,14 +65,18 @@ function bombAction(room: Room, p: PlayerConn): { inZone: boolean; ticks: number
     return {
       inZone: room.map.siteAt(p.pos.x, p.pos.y) !== null,
       ticks: sec(room.times.plant),
-      complete: () => plantBomb(room, p),
+      complete: () => {
+        plantBomb(room, p);
+      },
     };
   }
   if (p.team === 'CT' && room.phase === 'planted') {
     return {
       inZone: dist(p.pos, room.bomb.pos) <= DEFUSE_RADIUS,
       ticks: sec(p.hasKit ? room.times.defuseKit : room.times.defuse),
-      complete: () => defuseBomb(room),
+      complete: () => {
+        defuseBomb(room);
+      },
     };
   }
   return null;

@@ -39,25 +39,48 @@ export function finishReload(p: PlayerConn): void {
 
 export function switchSlot(room: Room, p: PlayerConn, slot: number): void {
   if (slot === p.activeSlot) {
-    // pressing 4 while already holding a grenade cycles the carried nades
-    if (slot === 4 && p.nades.length > 1) p.nades.push(p.nades.shift()!);
+    if (slot === 4) cycleNades(p);
     return;
   }
-  if (slot === 1 && !p.primary) return;
-  if (slot === 2 && !p.secondary) return;
-  if (slot === 4 && p.nades.length === 0) return;
-  if (slot < 1 || slot > 4) return;
+  if (!canHold(p, slot)) return;
   p.activeSlot = slot as 1 | 2 | 3 | 4;
   p.reloadEndTick = 0;
   p.nextShotTick = Math.max(p.nextShotTick, room.tick + Math.round(0.25 * TICK_RATE));
+}
+
+/** Pressing 4 while already holding a grenade cycles the carried nades. */
+function cycleNades(p: PlayerConn): void {
+  if (p.nades.length < 2) return;
+  const next = p.nades.shift();
+  if (next !== undefined) p.nades.push(next);
+}
+
+/** Slot is 1–4 and the player has something in it (the knife slot is always full). */
+function canHold(p: PlayerConn, slot: number): boolean {
+  if (slot === 1) return Boolean(p.primary);
+  if (slot === 2) return Boolean(p.secondary);
+  if (slot === 4) return p.nades.length > 0;
+  return slot >= 1 && slot <= 4;
+}
+
+/** Off cooldown, not reloading, and (for semi-auto guns) a fresh trigger press. */
+function readyToFire(room: Room, p: PlayerConn, w: WeaponDef): boolean {
+  if (room.tick < p.nextShotTick || p.reloadEndTick > 0) return false;
+  return w.auto || (p.prevButtons & BTN.ATTACK) === 0;
+}
+
+/** Current spread: base, plus a moving penalty unless walking, plus accumulated bloom. */
+function shotSpread(p: PlayerConn, w: WeaponDef, input: InputMsg): number {
+  const moving = (input.b & (BTN.UP | BTN.DOWN | BTN.LEFT | BTN.RIGHT)) !== 0;
+  const walking = (input.b & BTN.WALK) !== 0;
+  return w.spreadBase + (moving && !walking ? w.spreadMove : 0) + p.bloom;
 }
 
 export function tryFire(room: Room, p: PlayerConn, input: InputMsg): void {
   if (room.phase === 'freeze') return;
   const w = activeWeapon(p);
   const slot = slotOf(p);
-  if (room.tick < p.nextShotTick || p.reloadEndTick > 0) return;
-  if (!w.auto && (p.prevButtons & BTN.ATTACK) !== 0) return;
+  if (!readyToFire(room, p, w)) return;
   if (slot && slot.ammo <= 0) {
     startReload(room, p);
     return;
@@ -66,9 +89,7 @@ export function tryFire(room: Room, p: PlayerConn, input: InputMsg): void {
   p.nextShotTick = room.tick + Math.max(1, Math.round(TICK_RATE / (w.rpm / 60)));
   if (slot) slot.ammo--;
 
-  const moving = (input.b & (BTN.UP | BTN.DOWN | BTN.LEFT | BTN.RIGHT)) !== 0;
-  const walking = (input.b & BTN.WALK) !== 0;
-  const spread = w.spreadBase + (moving && !walking ? w.spreadMove : 0) + p.bloom;
+  const spread = shotSpread(p, w, input);
   p.bloom = Math.min(0.12, p.bloom + w.spreadPerShot);
 
   const result = traceShot(

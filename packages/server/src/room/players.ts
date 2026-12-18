@@ -26,7 +26,7 @@ function pickTeam(room: Room, requested?: TeamId): TeamId {
 }
 
 export function spawnPos(room: Room, team: TeamId, index: number): Vec2 {
-  const spawns = room.map.spawns[team];
+  const spawns = team === 'T' ? room.map.spawns.T : room.map.spawns.CT;
   return { ...spawns[index % spawns.length] };
 }
 
@@ -131,7 +131,8 @@ function sendWelcome(room: Room, p: PlayerConn): void {
 
 export function disconnectPlayer(room: Room, id: number, ws: WebSocket | null): void {
   const p = room.players.get(id);
-  if (!p || p.ws !== ws || p.disconnectedAtTick !== undefined) return;
+  if (!p) return;
+  if (p.ws !== ws || p.disconnectedAtTick !== undefined) return;
   if (room.afkKicked.has(p)) {
     removePlayer(room, id);
     room.onSlotExpired?.(p.team); // backfill now instead of after the grace window

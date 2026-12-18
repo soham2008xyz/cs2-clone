@@ -39,9 +39,9 @@ const FIRE_MAX_AIR_SEC = 2;
 export function throwGrenade(room: Room, p: PlayerConn, input: InputMsg): void {
   if (room.phase === 'freeze') return;
   if ((p.prevButtons & BTN.ATTACK) !== 0) return; // one throw per fresh press
-  if (p.nades.length === 0) return;
+  const kind = p.nades.shift() as GrenadeKind | undefined;
+  if (kind === undefined) return;
 
-  const kind = p.nades.shift()! as GrenadeKind;
   const def = getGrenade(kind);
   const vel = fromAngle(input.a, GRENADE_THROW_SPEED);
   const id = room.nextNadeId++;
@@ -77,50 +77,62 @@ function killByUtility(room: Room, victim: PlayerConn, ownerId: number, weaponId
 
 function detonateNade(room: Room, n: ActiveNade): void {
   switch (n.kind) {
-    case 'he': {
-      const targets = [...room.players.values()]
-        .filter((p) => p.alive && (FRIENDLY_FIRE || p.id === n.ownerId || p.team !== n.ownerTeam))
-        .map((p) => ({ id: p.id, pos: p.pos, alive: p.alive }));
-      for (const hit of resolveHeDamage(n.pos, targets, room.map)) {
-        const victim = room.players.get(hit.id);
-        if (!victim?.alive) continue;
-        const { hpDamage, armor } = applyArmor(hit.rawDamage, victim.armor, penVs(victim, HE_ARMOR_PENETRATION));
-        victim.armor = armor;
-        victim.hp -= hpDamage;
-        room.emit({ e: 'hurt', d: hpDamage, from: n.ownerId }, victim.id);
-        if (victim.hp <= 0) killByUtility(room, victim, n.ownerId, n.kind);
-      }
-      room.emit({ e: 'he_pop', x: n.pos.x, y: n.pos.y });
+    case 'he':
+      detonateHe(room, n);
       break;
-    }
-    case 'flash': {
-      const smokeOccluders: Occluder[] = [...room.smokes.values()].map((s) => ({ pos: s.pos, radius: smokeRadius(room, s) }));
-      const targets = [...room.players.values()]
-        .filter((p) => p.alive)
-        .map((p) => ({ id: p.id, pos: p.pos, aim: p.aim, alive: p.alive }));
-      for (const b of resolveFlashBlind(n.pos, targets, room.map, smokeOccluders)) {
-        const victim = room.players.get(b.id);
-        if (!victim) continue;
-        victim.blindUntilTick = Math.max(victim.blindUntilTick, room.tick + sec(b.duration));
-      }
-      room.emit({ e: 'flash_pop', x: n.pos.x, y: n.pos.y });
+    case 'flash':
+      detonateFlash(room, n);
       break;
-    }
-    case 'smoke': {
-      const id = room.nextZoneId++;
-      room.smokes.set(id, { id, pos: { ...n.pos }, startTick: room.tick, untilTick: room.tick + sec(SMOKE_DURATION) });
-      room.emit({ e: 'smoke_pop', x: n.pos.x, y: n.pos.y });
+    case 'smoke':
+      popSmoke(room, n);
       break;
-    }
     case 'molotov':
-    case 'incendiary': {
-      const id = room.nextZoneId++;
-      room.fires.set(id, { id, kind: n.kind, pos: { ...n.pos }, untilTick: room.tick + sec(MOLOTOV_DURATION), ownerId: n.ownerId, ownerTeam: n.ownerTeam });
-      room.fireVersion++;
-      room.emit({ e: 'molotov_ignite', x: n.pos.x, y: n.pos.y });
+    case 'incendiary':
+      igniteFire(room, n);
       break;
-    }
   }
+}
+
+function detonateHe(room: Room, n: ActiveNade): void {
+  const targets = [...room.players.values()]
+    .filter((p) => p.alive && (FRIENDLY_FIRE || p.id === n.ownerId || p.team !== n.ownerTeam))
+    .map((p) => ({ id: p.id, pos: p.pos, alive: p.alive }));
+  for (const hit of resolveHeDamage(n.pos, targets, room.map)) {
+    const victim = room.players.get(hit.id);
+    if (!victim?.alive) continue;
+    const { hpDamage, armor } = applyArmor(hit.rawDamage, victim.armor, penVs(victim, HE_ARMOR_PENETRATION));
+    victim.armor = armor;
+    victim.hp -= hpDamage;
+    room.emit({ e: 'hurt', d: hpDamage, from: n.ownerId }, victim.id);
+    if (victim.hp <= 0) killByUtility(room, victim, n.ownerId, n.kind);
+  }
+  room.emit({ e: 'he_pop', x: n.pos.x, y: n.pos.y });
+}
+
+function detonateFlash(room: Room, n: ActiveNade): void {
+  const smokeOccluders: Occluder[] = [...room.smokes.values()].map((s) => ({ pos: s.pos, radius: smokeRadius(room, s) }));
+  const targets = [...room.players.values()]
+    .filter((p) => p.alive)
+    .map((p) => ({ id: p.id, pos: p.pos, aim: p.aim, alive: p.alive }));
+  for (const b of resolveFlashBlind(n.pos, targets, room.map, smokeOccluders)) {
+    const victim = room.players.get(b.id);
+    if (!victim) continue;
+    victim.blindUntilTick = Math.max(victim.blindUntilTick, room.tick + sec(b.duration));
+  }
+  room.emit({ e: 'flash_pop', x: n.pos.x, y: n.pos.y });
+}
+
+function popSmoke(room: Room, n: ActiveNade): void {
+  const id = room.nextZoneId++;
+  room.smokes.set(id, { id, pos: { ...n.pos }, startTick: room.tick, untilTick: room.tick + sec(SMOKE_DURATION) });
+  room.emit({ e: 'smoke_pop', x: n.pos.x, y: n.pos.y });
+}
+
+function igniteFire(room: Room, n: ActiveNade): void {
+  const id = room.nextZoneId++;
+  room.fires.set(id, { id, kind: n.kind, pos: { ...n.pos }, untilTick: room.tick + sec(MOLOTOV_DURATION), ownerId: n.ownerId, ownerTeam: n.ownerTeam });
+  room.fireVersion++;
+  room.emit({ e: 'molotov_ignite', x: n.pos.x, y: n.pos.y });
 }
 
 export function updateGrenades(room: Room): void {
