@@ -1,16 +1,23 @@
+import { DRAW_TIME, GRENADE_THROW_COOLDOWN, TICK_RATE } from '../constants.js';
 import type { SelfState } from '../net/protocol.js';
 import { getWeapon } from './weapons.data.js';
 
+/** Ticks after any slot change before the new weapon can fire or throw. */
+export const DRAW_DELAY_TICKS = Math.round(DRAW_TIME * TICK_RATE);
+/** Ticks between grenade throws. */
+export const THROW_COOLDOWN_TICKS = Math.round(GRENADE_THROW_COOLDOWN * TICK_RATE);
+
 /**
- * What a player carries, as far as slot switching and move speed care.
- * The server builds it from its player state and the client from `SelfState`,
- * so both run the same rules on the same inputs.
+ * What a player carries, as far as slot switching, move speed and throw
+ * timing care. The server builds it from its player state and the client from
+ * `SelfState`, so both run the same rules on the same inputs.
  */
 export interface Loadout {
   slot: number; // 1 primary, 2 secondary, 3 knife, 4 grenade
   primary?: string; // weapon id
   secondary?: string;
   nades: number; // grenades carried
+  cd?: number; // ticks, counting the one being stepped, before the held weapon can fire or throw
 }
 
 /** Slot is 1–4 and the player has something in it (the knife slot is always full). */
@@ -21,10 +28,13 @@ export function canHoldSlot(l: Loadout, slot: number): boolean {
   return slot === 3;
 }
 
+/** Any slot change starts the draw delay (the server's `equipSlot`). */
+const equip = (l: Loadout, slot: number): Loadout => ({ ...l, slot, cd: Math.max(l.cd ?? 0, DRAW_DELAY_TICKS) });
+
 /** The loadout after an input's `w`: a slot it can't hold leaves it unchanged. */
 export function switchLoadoutSlot(l: Loadout, slot: number | undefined): Loadout {
   if (!slot || slot === l.slot || !canHoldSlot(l, slot)) return l;
-  return { ...l, slot };
+  return equip(l, slot);
 }
 
 /** Best slot after losing the held gun: primary, else secondary, else knife. */
@@ -40,15 +50,23 @@ export function dropLoadoutWeapon(l: Loadout): Loadout {
   if (l.slot === 1 && l.primary) rest = { ...l, primary: undefined };
   else if (l.slot === 2 && l.secondary) rest = { ...l, secondary: undefined };
   else return l;
-  return { ...rest, slot: fallbackLoadoutSlot(rest) };
+  return equip(rest, fallbackLoadoutSlot(rest));
 }
 
-/** The loadout after a grenade leaves the hand: one fewer, and after the last one the best slot left comes out. */
+/**
+ * The loadout after an attack press in slot 4: no throw while the draw delay
+ * or the last throw's cooldown runs; otherwise one fewer grenade, the cooldown
+ * starts, and after the last one the best slot left comes out.
+ */
 export function throwLoadoutGrenade(l: Loadout): Loadout {
-  if (l.slot !== 4 || l.nades <= 0) return l;
-  const nades = l.nades - 1;
-  if (nades > 0) return { ...l, nades };
-  return { ...l, nades, slot: fallbackLoadoutSlot(l) };
+  if (l.slot !== 4 || l.nades <= 0 || (l.cd ?? 0) > 0) return l;
+  const thrown = { ...l, nades: l.nades - 1, cd: THROW_COOLDOWN_TICKS };
+  return thrown.nades > 0 ? thrown : equip(thrown, fallbackLoadoutSlot(thrown));
+}
+
+/** One tick passes: the cooldown runs down. */
+export function tickLoadout(l: Loadout): Loadout {
+  return (l.cd ?? 0) > 0 ? { ...l, cd: (l.cd ?? 0) - 1 } : l;
 }
 
 /** Id of the weapon that sets speed: the gun in slot 1 or 2, else the knife (grenades move at knife speed). */
@@ -61,5 +79,5 @@ export function loadoutWeaponId(l: Loadout): string {
 export const loadoutMobility = (l: Loadout): number => getWeapon(loadoutWeaponId(l)).mobility;
 
 export function loadoutFromSelf(me: SelfState): Loadout {
-  return { slot: me.slot, primary: me.pw, secondary: me.sw, nades: me.nades?.length ?? 0 };
+  return { slot: me.slot, primary: me.pw, secondary: me.sw, nades: me.nades?.length ?? 0, cd: me.cd ?? 0 };
 }

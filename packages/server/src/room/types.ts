@@ -3,7 +3,7 @@ import {
   BOMB_TIME,
   DEFUSE_TIME,
   DEFUSE_TIME_KIT,
-  DRAW_TIME,
+  DRAW_DELAY_TICKS,
   FREEZE_TIME,
   getWeapon,
   fallbackLoadoutSlot,
@@ -173,7 +173,7 @@ export const loadoutOf = (p: PlayerConn): Loadout => ({
 });
 
 /** Draw delay after any slot change before the new weapon can fire. */
-export const DRAW_TICKS = sec(DRAW_TIME);
+export const DRAW_TICKS = DRAW_DELAY_TICKS;
 
 /** Every slot change goes through here: it cancels a reload in progress and starts the draw delay. */
 export function equipSlot(p: PlayerConn, slot: PlayerConn['activeSlot'], tick: number): void {

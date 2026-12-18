@@ -431,7 +431,7 @@ describe('GameScene.create — snapshots', () => {
     s.predictor.pos = { x: 300, y: 400 };
     const me = { ammo: 30, reserve: 90, armor: 0, money: 0, slot: 1, weapon: 'ak47', reload: 0, pw: 'ak47', sw: 'glock', nades: ['flash'] };
     s.conn.onSnapshot(snap({ m: { ph: 'live', end: 1, rn: 1, st: 0, sct: 0 }, me }, [self(305, 400)]));
-    expect(s.predictor.reconcile).toHaveBeenLastCalledWith({ x: 305, y: 400 }, 3, true, { slot: 1, primary: 'ak47', secondary: 'glock', nades: 1 });
+    expect(s.predictor.reconcile).toHaveBeenLastCalledWith({ x: 305, y: 400 }, 3, true, { slot: 1, primary: 'ak47', secondary: 'glock', nades: 1, cd: 0 });
   });
 
   it('treats a >200px jump (round-start respawn) as a teleport', () => {

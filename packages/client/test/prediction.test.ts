@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BTN, compileMap, getWeapon, MapBuilder, stepMovement, TICK_DT, buttonsToMove, type Vec2 } from '@cs2d/shared';
+import { BTN, compileMap, DRAW_DELAY_TICKS, getWeapon, MapBuilder, THROW_COOLDOWN_TICKS, stepMovement, TICK_DT, buttonsToMove, type Vec2 } from '@cs2d/shared';
 import { Predictor } from '../src/net/prediction.js';
 
 function arena() {
@@ -116,7 +116,7 @@ describe('Predictor: dropping the held gun sets the mobility of that input', () 
     predictor.applyLocal(predictor.buildInput(HELD, 0, 0), true); // still held: keeps the pistol
 
     expect(predictor.pos).toEqual(step(step(start, 'glock', HELD), 'glock', HELD));
-    expect(predictor.loadout).toEqual({ slot: 2, secondary: 'glock', nades: 0 });
+    expect(predictor.loadout).toMatchObject({ slot: 2, secondary: 'glock', nades: 0 });
   });
 
   it('replays from the server loadout without dropping again on a held key', () => {
@@ -182,7 +182,7 @@ describe('Predictor: review follow-ups', () => {
     predictor.applyLocal(predictor.buildInput(BTN.RIGHT, 0, 0), true); // AK back out
 
     expect(predictor.pos).toEqual(step(step(start, 'knife', THROW), 'ak47'));
-    expect(predictor.loadout).toEqual({ slot: 1, primary: 'ak47', nades: 0 });
+    expect(predictor.loadout).toMatchObject({ slot: 1, primary: 'ak47', nades: 0 });
   });
 
   it('throws once per press, and not while frozen', () => {
@@ -194,6 +194,30 @@ describe('Predictor: review follow-ups', () => {
     predictor.applyLocal(predictor.buildInput(0, 0, 0), true);
     predictor.applyLocal(predictor.buildInput(THROW, 0, 0), true); // throw
     predictor.applyLocal(predictor.buildInput(THROW, 0, 0), true); // held: no second throw
-    expect(predictor.loadout).toEqual({ slot: 4, primary: 'ak47', nades: 1 });
+    expect(predictor.loadout).toMatchObject({ slot: 4, primary: 'ak47', nades: 1 });
+  });
+});
+
+describe('Predictor: throw timing follows the server', () => {
+  const THROW = BTN.ATTACK;
+
+  it('holds a throw through the draw delay after switching to a grenade', () => {
+    const predictor = new Predictor(arena());
+    predictor.reconcile({ x: 100, y: 100 }, 0, true, { slot: 1, primary: 'ak47', nades: 1 });
+    predictor.applyLocal(predictor.buildInput(0, 0, 0, 4), true); // draw starts
+    predictor.applyLocal(predictor.buildInput(THROW, 0, 0), true); // too soon
+    expect(predictor.loadout.nades).toBe(1);
+    for (let i = 0; i < DRAW_DELAY_TICKS; i++) predictor.applyLocal(predictor.buildInput(0, 0, 0), true);
+    predictor.applyLocal(predictor.buildInput(THROW, 0, 0), true); // drawn: throws, AK back out
+    expect(predictor.loadout).toMatchObject({ slot: 1, nades: 0 });
+  });
+
+  it('takes the remaining wait from the server loadout on reconcile', () => {
+    const predictor = new Predictor(arena());
+    predictor.reconcile({ x: 100, y: 100 }, 0, true, { slot: 4, nades: 2, cd: 2 });
+    predictor.applyLocal(predictor.buildInput(THROW, 0, 0), true); // cd 2: no
+    predictor.applyLocal(predictor.buildInput(0, 0, 0), true); // cd 1
+    predictor.applyLocal(predictor.buildInput(THROW, 0, 0), true); // cd 0: throws
+    expect(predictor.loadout).toMatchObject({ slot: 4, nades: 1, cd: THROW_COOLDOWN_TICKS - 1 });
   });
 });

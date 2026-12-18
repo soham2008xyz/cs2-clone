@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WebSocket } from 'ws';
-import { BTN, getWeapon, loadoutFromSelf, type SnapshotMsg } from '@cs2d/shared';
+import { BTN, DRAW_TIME, getWeapon, loadoutFromSelf, TICK_RATE, type SnapshotMsg } from '@cs2d/shared';
 import { Room } from '../src/room.js';
 // The client predictor only depends on @cs2d/shared, so the server suite can run it against a real Room.
 import { Predictor } from '../../client/src/net/prediction.js';
@@ -93,6 +93,35 @@ describe('client prediction matches a server Room run of the same inputs (#149)'
     expect(p.nades).toEqual([]);
     expect(p.activeSlot).toBe(1);
     expect(predictor.loadout).toMatchObject({ slot: 1, nades: 0 });
+    expectSamePos();
+  });
+});
+
+describe('client prediction follows the server throw timing (#149)', () => {
+  it('holds a throw through the draw delay after switching to a grenade, then throws', () => {
+    const { p, predictor, sync, run, expectSamePos } = armedRoom();
+    p.nades = ['flash'];
+    sync();
+    const draw = Math.round(DRAW_TIME * TICK_RATE);
+    // 0 = switch to slot 4, 1 = attack during the draw delay (the server ignores it), then release,
+    // then a fresh press once the delay is over: that one throws and the AK comes back out
+    run(ticks(draw + 6, (i) => ({ b: MOVE | (i === 1 || i === draw + 3 ? BTN.ATTACK : 0), w: i === 0 ? 4 : undefined })));
+    expect(p.nades).toEqual([]);
+    expect(p.activeSlot).toBe(1);
+    expect(predictor.loadout).toMatchObject({ slot: 1, nades: 0 });
+    expectSamePos();
+  });
+
+  it('reads the remaining cooldown from SelfState after a reconcile', () => {
+    const { p, predictor, sync, run, expectSamePos } = armedRoom();
+    p.nades = ['flash', 'smoke'];
+    sync();
+    run([{ b: MOVE, w: 4 }]); // draw delay starts on the server
+    const snap = sync(); // predictor learns the rest of the wait from `cd`
+    expect(snap.me?.cd).toBeGreaterThan(0);
+    run(ticks(4, (i) => ({ b: MOVE | (i % 2 === 0 ? BTN.ATTACK : 0) }))); // presses inside the delay: no throw
+    expect(p.nades).toHaveLength(2);
+    expect(predictor.loadout.nades).toBe(2);
     expectSamePos();
   });
 });

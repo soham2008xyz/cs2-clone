@@ -82,6 +82,7 @@ export interface SelfState {
   weapon: string;
   pw?: string; // primary weapon id, if carried (client predicts slot switches from it)
   sw?: string; // secondary weapon id, if carried
+  cd?: number; // ticks, from the next one, before the held weapon can fire or throw (draw delay, throw cooldown)
   reload: number; // ticks until reload completes (0 = not reloading)
   bomb?: 1; // carrying the bomb
   kit?: 1; // has defuse kit

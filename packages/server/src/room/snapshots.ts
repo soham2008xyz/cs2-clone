@@ -78,6 +78,8 @@ function selfState(room: Room, p: PlayerConn): SelfState {
   };
   if (p.primary) s.pw = p.primary.id;
   if (p.secondary) s.sw = p.secondary.id;
+  const cd = p.nextShotTick - (room.tick + 1); // the next input runs on the next tick
+  if (cd > 0) s.cd = cd;
   if (p.hasBomb) s.bomb = 1;
   if (p.hasKit) s.kit = 1;
   if (p.hasHelmet) s.helm = 1;

@@ -6,6 +6,7 @@ import {
   stepMovement,
   switchLoadoutSlot,
   throwLoadoutGrenade,
+  tickLoadout,
   TICK_DT,
   type CompiledMap,
   type InputMsg,
@@ -26,7 +27,8 @@ const pressed = (b: number, prev: number, bit: number): boolean => (b & bit) !==
  *
  * It also predicts the loadout with the server's rules, in the server's
  * order: switch slot (`w`), drop on a fresh G, move with the held weapon's
- * mobility, then throw on a fresh attack in slot 4 (#149).
+ * mobility, then throw on a fresh attack in slot 4 once the draw delay and
+ * throw cooldown allow it (#149).
  */
 export class Predictor {
   pos: Vec2 = { x: 0, y: 0 };
@@ -82,13 +84,16 @@ export class Predictor {
     for (const input of this.pending) this.step(input, true);
   }
 
+  /** One input = one server tick. Dead or frozen (`canMove` false): no movement and no throws. */
   private step(input: InputMsg, canMove: boolean): void {
     const prev = this.prevButtons;
     this.prevButtons = input.b;
-    this.loadout = switchLoadoutSlot(this.loadout, input.w);
-    if (pressed(input.b, prev, BTN.DROP)) this.loadout = dropLoadoutWeapon(this.loadout);
-    if (!canMove) return; // dead (server skips the input) or frozen (no movement, no throws)
-    this.pos = stepMovement(this.pos, buttonsToMove(input.b), loadoutMobility(this.loadout), this.map, TICK_DT);
-    if (pressed(input.b, prev, BTN.ATTACK)) this.loadout = throwLoadoutGrenade(this.loadout);
+    let l = switchLoadoutSlot(this.loadout, input.w);
+    if (pressed(input.b, prev, BTN.DROP)) l = dropLoadoutWeapon(l);
+    if (canMove) {
+      this.pos = stepMovement(this.pos, buttonsToMove(input.b), loadoutMobility(l), this.map, TICK_DT);
+      if (pressed(input.b, prev, BTN.ATTACK)) l = throwLoadoutGrenade(l);
+    }
+    this.loadout = tickLoadout(l);
   }
 }
