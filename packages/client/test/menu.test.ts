@@ -10,6 +10,9 @@ class CreateRoomError extends Error {
 }
 vi.mock('../src/net/api.js', () => ({ CreateRoomError, listRooms: (...a: unknown[]) => listRooms(...a), createRoom }));
 
+const unlockAudio = vi.fn();
+vi.mock('../src/audio/synth.js', () => ({ unlockAudio: () => unlockAudio() }));
+
 const { initMenu, resumeMenu } = await import('../src/menu.js');
 
 const IDS = ['menu-name', 'menu-difficulty', 'menu-map', 'menu-backfill', 'menu-join-code'];
@@ -314,6 +317,26 @@ describe('menu double-click guard (#133)', () => {
     button('menu-create').click();
     await flush();
     expect(document.querySelector<HTMLButtonElement>('#menu-rooms button')!.disabled).toBe(true);
+  });
+});
+
+describe('menu audio unlock', () => {
+  it.each(['menu-quickplay', 'menu-create', 'menu-join'])('unlocks audio inside the %s click, before any await', (id) => {
+    createRoom.mockReturnValue(new Promise(() => {}));
+    (document.getElementById('menu-join-code') as HTMLInputElement).value = 'ABCD';
+    initMenu(() => {});
+    unlockAudio.mockClear();
+    document.getElementById(id)!.click();
+    expect(unlockAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it('unlocks audio when joining from the room list', async () => {
+    listRooms.mockResolvedValue({ rooms: [{ code: 'WXYZ', map: 'dust2', players: 1, phase: 'live' }] });
+    initMenu(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    unlockAudio.mockClear();
+    (document.querySelector('#menu-rooms button') as HTMLButtonElement).click();
+    expect(unlockAudio).toHaveBeenCalledTimes(1);
   });
 });
 

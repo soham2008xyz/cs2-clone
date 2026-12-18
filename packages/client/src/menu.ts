@@ -1,6 +1,7 @@
 import { MAX_PLAYERS_PER_ROOM, mapDisplayName } from '@cs2d/shared';
 import { CreateRoomError, createRoom, listRooms, type RoomListing } from './net/api.js';
 import { session } from './session.js';
+import { unlockAudio } from './audio/synth.js';
 import type { MatchStartMethod } from './analytics.js';
 
 const ROOM_LIST_REFRESH_MS = 3000;
@@ -204,6 +205,7 @@ export function initMenu(onStart: () => void): void {
 
   const join = (code: string, map?: string, method: MatchStartMethod = 'join_list') => {
     if (busy) return;
+    unlockAudio(); // still inside the click, so the browser lets the context start
     setBusy(true);
     showError('');
     const normalized = code.toUpperCase();
@@ -216,6 +218,7 @@ export function initMenu(onStart: () => void): void {
 
   el<HTMLButtonElement>('menu-quickplay').onclick = async () => {
     if (busy) return;
+    unlockAudio(); // before the await: browsers only count the click itself as a gesture
     setBusy(true);
     showError('');
     try {
@@ -230,6 +233,7 @@ export function initMenu(onStart: () => void): void {
 
   el<HTMLButtonElement>('menu-create').onclick = async () => {
     if (busy) return;
+    unlockAudio(); // before the await: browsers only count the click itself as a gesture
     setBusy(true);
     showError('');
     try {

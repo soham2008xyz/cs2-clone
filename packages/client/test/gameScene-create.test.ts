@@ -6,7 +6,7 @@ vi.mock('phaser', () => ({
   default: { Scene: class {}, BlendModes: { ADD: 1 }, Geom: { Circle: class {} } },
 }));
 vi.mock('../src/audio/sfx.js', () => ({ sfx: vi.fn() }));
-vi.mock('../src/audio/synth.js', () => ({ toggleMute: vi.fn(), unlockAudio: vi.fn() }));
+vi.mock('../src/audio/synth.js', () => ({ toggleMute: vi.fn(), unlockAudio: vi.fn(), changeVolume: vi.fn() }));
 vi.mock('../src/render/mapRender.js', () => ({ renderMap: vi.fn() }));
 vi.mock('../src/chat.js', () => ({ appendChatLine: vi.fn(), initChat: vi.fn() }));
 vi.mock('../src/analytics.js', () => ({ trackMatchStart: vi.fn(), trackMatchEnd: vi.fn(), trackMatchLeave: vi.fn() }));
@@ -15,7 +15,7 @@ vi.mock('../src/scenes/BootScene.js', () => ({ playerTexture: (_s: unknown, team
 
 const { GameScene } = await import('../src/scenes/GameScene.js');
 const { sfx } = await import('../src/audio/sfx.js');
-const { toggleMute, unlockAudio } = await import('../src/audio/synth.js');
+const { changeVolume, toggleMute, unlockAudio } = await import('../src/audio/synth.js');
 const { renderMap } = await import('../src/render/mapRender.js');
 const { appendChatLine, initChat } = await import('../src/chat.js');
 const { session } = await import('../src/session.js');
@@ -175,12 +175,23 @@ describe('GameScene.create — hotkeys', () => {
   });
 
   it('toggles mute and switches teams via the bracket keys', () => {
+    vi.mocked(toggleMute).mockReturnValueOnce(true);
     hotkeys.get('M')!();
     expect(toggleMute).toHaveBeenCalled();
+    expect(s.game.events.payloads('hud:mute')).toEqual([[true]]);
     hotkeys.get('OPEN_BRACKET')!();
     hotkeys.get('CLOSED_BRACKET')!();
     expect(s.conn.send).toHaveBeenNthCalledWith(1, { t: 'team', team: 'T' });
     expect(s.conn.send).toHaveBeenNthCalledWith(2, { t: 'team', team: 'CT' });
+  });
+
+  it('turns the volume down with - and up with =, telling the HUD', () => {
+    vi.mocked(changeVolume).mockReturnValueOnce(0.9).mockReturnValueOnce(1);
+    hotkeys.get('MINUS')!();
+    expect(changeVolume).toHaveBeenLastCalledWith(-0.1);
+    hotkeys.get('PLUS')!();
+    expect(changeVolume).toHaveBeenLastCalledWith(0.1);
+    expect(s.game.events.payloads('hud:volume')).toEqual([[0.9], [1]]);
   });
 
   it('ignores every hotkey while the chat box has focus', () => {
@@ -190,6 +201,7 @@ describe('GameScene.create — hotkeys', () => {
     expect(s.pendingSlot).toBeUndefined();
     expect(s.spectateIndex).toBe(0);
     expect(toggleMute).not.toHaveBeenCalled();
+    expect(changeVolume).not.toHaveBeenCalled();
     expect(s.conn.send).not.toHaveBeenCalled();
   });
 });
@@ -200,7 +212,7 @@ describe('GameScene.create — game event bus', () => {
   it('relays buy and chat requests to the server', () => {
     s.game.events.emit('buy', 'ak47');
     expect(s.conn.send).toHaveBeenCalledWith({ t: 'buy', item: 'ak47' });
-    expect(sfx).toHaveBeenCalledWith('buy');
+    expect(sfx).not.toHaveBeenCalledWith('buy'); // not until the server takes the money
     s.game.events.emit('chat:send', 'hello');
     expect(s.conn.send).toHaveBeenCalledWith({ t: 'chat', text: 'hello' });
   });
@@ -230,6 +242,13 @@ describe('GameScene.create — game event bus', () => {
     expect(s.chatOpen).toBe(false);
     expect(s.buyOpen).toBe(false);
     expect(timer.calls.some((c) => c.method === 'destroy')).toBe(true);
+  });
+
+  it('drops the dev-only window handle on shutdown so the old scene can be freed', () => {
+    const w = window as unknown as { __scene?: unknown };
+    expect(w.__scene).toBe(s);
+    s.events.emit('shutdown');
+    expect(w.__scene).toBeUndefined();
   });
 });
 
@@ -461,6 +480,21 @@ describe('GameScene.create — snapshots', () => {
   it('emits nothing for the HUD when we are not in the snapshot', () => {
     s.conn.onSnapshot(snap({}, [[2, 1, 1, 0, 100, PFLAG.ALIVE, 'usp']]));
     expect(s.game.events.payloads('hud:self')).toHaveLength(0);
+  });
+
+  it('plays the buy sound only when the money drops after a buy request', () => {
+    const me = (money: number) => ({ ammo: 1, reserve: 2, armor: 0, money, slot: 1, weapon: 'usp', reload: 0 });
+    s.conn.onSnapshot(snap({ me: me(800) }, [self(100, 100)]));
+    s.game.events.emit('buy', 'kevlar');
+    s.conn.onSnapshot(snap({ me: me(800) }, [self(100, 100)])); // not taken yet (or refused)
+    expect(sfx).not.toHaveBeenCalledWith('buy');
+    s.conn.onSnapshot(snap({ me: me(150) }, [self(100, 100)]));
+    expect(sfx).toHaveBeenCalledWith('buy');
+
+    vi.mocked(sfx).mockClear();
+    s.time.now = 5000; // long after the request: a later drop (halftime reset) is not a purchase
+    s.conn.onSnapshot(snap({ me: me(100) }, [self(100, 100)]));
+    expect(sfx).not.toHaveBeenCalled();
   });
 
   it('plays the reload cue only on the rising edge', () => {

@@ -120,6 +120,7 @@ export interface MatchSnap {
   sct: number; // score of current CT side
   bomb?: [number, number, 0 | 1]; // x, y, 0 = dropped, 1 = planted
   prog?: number; // own plant/defuse progress 0..1
+  bt?: 1; // buy time: freeze or the buy window after it (the buy zone still applies)
 }
 
 /** Dropped weapon on the ground: [itemId, weaponId, x, y] */
