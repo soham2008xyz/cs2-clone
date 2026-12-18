@@ -33,15 +33,13 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      # eslint and @eslint/js share a major, so majors move together too.
       lint-group:
         patterns:
           - "eslint"
           - "@eslint/*"
           - "@typescript-eslint/*"
           - "eslint-plugin-*"
-        update-types:
-          - "minor"
-          - "patch"
     ignore:
       # Phaser 4 is a renderer rewrite; migrating is a deliberate project, not a bump.
       - dependency-name: "phaser"
