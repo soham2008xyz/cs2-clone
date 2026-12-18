@@ -22,17 +22,20 @@ export class ConnectTimeoutError extends Error {
 
 const SERVER_MSG_TYPES: ReadonlySet<string> = new Set(['s', 'welcome', 'roster', 'chat', 'pong']);
 
+/** A message handler; its tuple lists the arguments. */
+type Handler<A extends unknown[]> = (...args: A) => void;
 /** Default handler: a message nobody listens for is dropped. */
 const ignore = (): void => undefined;
 
 export class Connection {
   private ws: WebSocket | null = null;
-  onWelcome: (msg: WelcomeMsg) => void = ignore;
-  onSnapshot: (msg: SnapshotMsg) => void = ignore;
-  onRoster: (msg: RosterMsg) => void = ignore;
-  onChat: (msg: ChatBroadcastMsg) => void = ignore;
-  onPong: (msg: PongMsg) => void = ignore;
-  onClose: (code: number, reason: string) => void = ignore;
+  onWelcome: Handler<[WelcomeMsg]> = ignore;
+  onSnapshot: Handler<[SnapshotMsg]> = ignore;
+  onRoster: Handler<[RosterMsg]> = ignore;
+  onChat: Handler<[ChatBroadcastMsg]> = ignore;
+  onPong: Handler<[PongMsg]> = ignore;
+  /** Arguments: close code, close reason. */
+  onClose: Handler<[number, string]> = ignore;
 
   connect(url: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<void> {
     return new Promise((resolve, reject) => {

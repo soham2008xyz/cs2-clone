@@ -38,7 +38,7 @@ export function initChat(sendCb: (text: string) => void, toggleCb: (open: boolea
   onToggle = toggleCb;
   active = true;
   logEl = document.getElementById('chat-log');
-  inputEl = document.getElementById('chat-input') as HTMLInputElement | null;
+  inputEl = document.getElementById('chat-input') as HTMLInputElement;
   if (listenerAttached) return;
   listenerAttached = true;
 
