@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, vi, type Mock } from 'vitest';
 import { PFLAG, type PlayerSnap, type RosterEntry, type SnapshotMsg, type WelcomeMsg } from '@cs2d/shared';
 import { session } from '../src/session.js';
-import { fakeFactory, fakeObject, FakeEmitter, type FakeObject } from './phaserFakes.js';
+import { fakeFactory, fakeObject, FakeEmitter, liveRef, type FakeObject } from './phaserFakes.js';
 
 export interface Conn {
   send: Mock;
@@ -61,10 +61,13 @@ export interface Scene {
 }
 
 
-// Live bindings: importers see the values the hooks below assign.
-export let s: Scene;
-export let hotkeys: Map<string, () => void>;
-export let connectDeferred: { resolve: () => void; reject: (e: Error) => void };
+// Stable per-file objects; the hooks below reset them before each test.
+const scene = liveRef<Scene>();
+/** The GameScene under test, a fresh instance per test. */
+export const s = scene.ref;
+export const hotkeys = new Map<string, () => void>();
+/** Settles the pending `conn.connect()` promise of the current test. */
+export const connectDeferred: { resolve: () => void; reject: (e: Error) => void } = { resolve: () => {}, reject: () => {} };
 
 export function snap(over: Partial<SnapshotMsg> = {}, players: PlayerSnap[] = []): SnapshotMsg {
   return { t: 's', k: 7, a: 3, p: players, ...over };
@@ -79,9 +82,9 @@ export function useCreateScene(Ctor: new () => unknown): void {
     vi.stubGlobal('location', { port: '', hostname: 'h', protocol: 'http:', host: 'h' });
     Object.assign(session, { name: 'Me', roomCode: 'ABCD', map: 'testarena', team: 'T', botsRequested: undefined, entry: undefined });
 
-    s = new Ctor() as unknown as Scene;
+    scene.set(new Ctor() as unknown as Scene);
     const factory = fakeFactory();
-    hotkeys = new Map();
+    hotkeys.clear();
     const noopKeys = {};
     Object.assign(s, {
       add: factory.add,
@@ -107,7 +110,7 @@ export function useCreateScene(Ctor: new () => unknown): void {
       scene: { launch: vi.fn() },
       time: { addEvent: vi.fn(() => fakeObject()), delayedCall: vi.fn(), now: 0 },
     });
-    const p = new Promise<void>((resolve, reject) => (connectDeferred = { resolve, reject }));
+    const p = new Promise<void>((resolve, reject) => Object.assign(connectDeferred, { resolve, reject }));
     s.conn = Object.assign(s.conn, { send: vi.fn(), disconnect: vi.fn(), connect: vi.fn(() => p) });
   });
 

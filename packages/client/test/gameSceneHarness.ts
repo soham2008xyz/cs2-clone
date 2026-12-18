@@ -17,7 +17,7 @@ import {
 } from '@cs2d/shared';
 import { Predictor } from '../src/net/prediction.js';
 import type { RemoteState } from '../src/net/interpolation.js';
-import { fakeFactory, fakeObject, FakeEmitter, type FakeObject } from './phaserFakes.js';
+import { fakeFactory, fakeObject, FakeEmitter, liveRef, type FakeObject } from './phaserFakes.js';
 
 export interface EntityFake {
   sprite: FakeObject;
@@ -76,11 +76,13 @@ export interface GameInternals {
 export const KEY_NAMES = ['W', 'A', 'S', 'D', 'SHIFT', 'R', 'E', 'G', 'ONE', 'TWO', 'THREE', 'FOUR'];
 export const ALIVE = PFLAG.ALIVE;
 
-// Live bindings: importers see the values the hook below assigns.
-export let g: GameInternals;
-export let created: FakeObject[];
-export let sampled: Map<number, RemoteState>;
-export let textures: Set<string>;
+// Stable per-file objects; the hook below resets them before each test.
+const scene = liveRef<GameInternals>();
+/** The GameScene under test, a fresh instance per test. */
+export const g = scene.ref;
+export const created: FakeObject[] = [];
+export const sampled = new Map<number, RemoteState>();
+export const textures = new Set<string>();
 
 export function roster(...entries: [number, string, TeamId][]): RosterEntry[] {
   return entries.map(([id, name, team]) => ({ id, name, team, k: 0, d: 0 }));
@@ -94,11 +96,11 @@ export function remote(x: number, y: number, flags: number = ALIVE): RemoteState
 export function useUpdateScene(Ctor: new () => unknown, sfx: Pick<Mock, 'mockClear'>): void {
   beforeEach(() => {
     sfx.mockClear();
-    g = new Ctor() as unknown as GameInternals;
-    const factory = fakeFactory();
-    created = factory.created;
-    textures = new Set();
-    sampled = new Map();
+    scene.set(new Ctor() as unknown as GameInternals);
+    created.length = 0;
+    const factory = fakeFactory(created);
+    textures.clear();
+    sampled.clear();
     g.add = factory.add;
     g.textures = { exists: (key) => textures.has(key) };
     g.time = { now: 1000, delayedCall: vi.fn() };
