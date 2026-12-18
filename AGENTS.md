@@ -19,7 +19,9 @@
 - Prod (single-server): `npm start` serves the built client from `packages/client/dist/` and the game/ws API on :8090. No Vite needed.
 - Tests: `npm test` runs Vitest for shared, server and client.
 - `npm run test:coverage` does the same and writes coverage.
-- Integration: `npm run test:integration` runs the scripts below.
+- Integration: `npm run test:integration` runs the scripts below at once, through `scripts/integration-all.mjs`.
+- Each integration script starts its own server on a free port.
+- To run one script alone: `node scripts/<name>.mjs`.
 - `scripts/integration-round.mjs`: 2-client round/economy/utility e2e.
 - `scripts/integration-bots.mjs`: 5v5 bot-vs-bot on every registered map at once. Set `CS2D_ITEST_MAP=mirage,inferno` to pick maps.
 - The bots script skips its utility check on maps without utility spots, such as testarena.
