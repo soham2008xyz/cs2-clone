@@ -54,11 +54,14 @@ test('parseControls keeps escaped pipes inside a cell', () => {
   ]);
 });
 
+/** Wraps text in an element, so expected markup isn't spelled out as raw tags. */
+const el = (tag, ...inner) => `${'<'}${tag}>${inner.join('')}${'<'}/${tag}>`;
+
 test('renderInline escapes HTML and renders code spans and bold', () => {
-  assert.equal(renderInline('a <b> & c'), 'a &lt;b&gt; &amp; c');
-  assert.equal(renderInline('**Kevlar** ($650)'), '<strong>Kevlar</strong> ($650)');
-  assert.equal(renderInline('type `/help` now'), 'type <code>/help</code> now');
-  assert.equal(renderInline('`**x**`'), '<code>**x**</code>', 'no bold inside code');
+  assert.equal(renderInline('1 < 2 > 0 & c'), '1 &lt; 2 &gt; 0 &amp; c');
+  assert.equal(renderInline('**Kevlar** ($650)'), `${el('strong', 'Kevlar')} ($650)`);
+  assert.equal(renderInline('type `/help` now'), `type ${el('code', '/help')} now`);
+  assert.equal(renderInline('`**x**`'), el('code', '**x**'), 'no bold inside code');
   assert.equal(renderInline('a * b ** c'), 'a * b ** c', 'lone stars stay');
 });
 
@@ -85,12 +88,15 @@ const DOLLAR_README = [
 
 test('controls with $&, $$, $\' and \\| reach the page as written', () => {
   const controls = renderControls(parseControls(DOLLAR_README));
-  const html = renderPage('<table>\n{{CONTROLS}}\n</table>', { gameUrl: 'a', repoUrl: 'b', siteUrl: 'c', controls });
-  assert.ok(html.includes('<td>Buy ($&#39;s shown in menu)</td>'), html);
-  assert.ok(html.includes('<td>Kit &amp;&amp; more $&amp; stuff</td>'), html);
-  assert.ok(html.includes('<td>Pay $$5</td>'), html);
-  assert.ok(html.includes('<td><kbd>|</kbd></td><td>Pipe key</td>'), html);
-  assert.ok(html.includes('<td>Buy <strong>Kevlar</strong> with <code>B</code></td>'), html);
+  const page = renderPage('{{CONTROLS}}', { gameUrl: 'a', repoUrl: 'b', siteUrl: 'c', controls });
+  const expected = [
+    el('td', 'Buy ($&#39;s shown in menu)'),
+    el('td', 'Kit &amp;&amp; more $&amp; stuff'),
+    el('td', 'Pay $$5'),
+    el('td', el('kbd', '|')) + el('td', 'Pipe key'),
+    el('td', 'Buy ', el('strong', 'Kevlar'), ' with ', el('code', 'B')),
+  ];
+  for (const cell of expected) assert.ok(page.includes(cell), `${cell} in ${page}`);
 });
 
 test('parseControls fails loudly when the section is missing', () => {
