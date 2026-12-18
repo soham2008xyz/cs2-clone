@@ -1,4 +1,4 @@
-let logEl: HTMLElement;
+let logEl: HTMLElement | null = null; // null until the first initChat looks it up
 let inputEl: HTMLInputElement;
 let onSend: ((text: string) => void) | null = null;
 let onToggle: ((open: boolean) => void) | null = null;
@@ -11,7 +11,7 @@ export const CHAT_MAX_LINES = 8;
 export const CHAT_LINE_TTL_MS = 10_000;
 
 function openChat(): void {
-  logEl.classList.add('chat-open'); // show every kept line, even faded ones, while typing
+  logEl?.classList.add('chat-open'); // show every kept line, even faded ones, while typing
   inputEl.style.display = 'block';
   inputEl.value = '';
   inputEl.focus();
@@ -19,7 +19,7 @@ function openChat(): void {
 }
 
 function closeChat(): void {
-  logEl.classList.remove('chat-open');
+  logEl?.classList.remove('chat-open');
   inputEl.style.display = 'none';
   inputEl.blur();
   onToggle?.(false);
@@ -34,7 +34,7 @@ export function initChat(sendCb: (text: string) => void, toggleCb: (open: boolea
   onSend = sendCb;
   onToggle = toggleCb;
   active = true;
-  logEl = document.getElementById('chat-log')!;
+  logEl = document.getElementById('chat-log');
   inputEl = document.getElementById('chat-input') as HTMLInputElement;
   if (listenerAttached) return;
   listenerAttached = true;
@@ -65,11 +65,8 @@ export function teardownChat(): void {
   active = false;
   onSend = null;
   onToggle = null;
-  // teardown can run before the first initChat, when the elements are not looked up yet
-  if (logEl) {
-    logEl.replaceChildren();
-    logEl.classList.remove('chat-open');
-  }
+  logEl?.replaceChildren();
+  logEl?.classList.remove('chat-open');
   if (inputEl) {
     inputEl.style.display = 'none';
     inputEl.value = '';
@@ -83,6 +80,7 @@ export function teardownChat(): void {
  * faded lines visible while the chat box is open.
  */
 export function appendChatLine(from: string, text: string, color: string, tag = ''): void {
+  if (!logEl) return; // no chat log on the page (or chat not set up yet)
   const line = document.createElement('div');
   line.style.color = color;
   line.textContent = `${tag}${from}: ${text}`;
