@@ -5,7 +5,6 @@ import {
   type ClientMsg,
   type PongMsg,
   type RosterMsg,
-  type ServerMsg,
   type SnapshotMsg,
   type WelcomeMsg,
   validateServerMsg,
