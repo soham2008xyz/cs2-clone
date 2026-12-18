@@ -45,7 +45,11 @@ Other scripts:
 
 ## Architecture
 
-The core idea: **`packages/shared` is a deterministic, dependency-free simulation that the server and the client both run.** Server and client import it as TypeScript source (`"exports": "./src/index.ts"`, no build step). Everything public goes through `shared/src/index.ts`. A rule that touches movement, combat, economy, vision or the protocol belongs in `shared/`. Split it between server and client and prediction drifts from the authoritative result.
+The core idea: **`packages/shared` is a deterministic, dependency-free simulation that the server and the client both run.**
+
+- Server and client import it as TypeScript source, with no build step (`"exports": "./src/index.ts"`).
+- Everything public goes through `shared/src/index.ts`.
+- A rule that touches movement, combat, economy, vision or the protocol belongs in `shared/`. If you split it between server and client, prediction drifts from the authoritative result.
 
 ### Data flow
 

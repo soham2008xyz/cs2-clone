@@ -13,7 +13,8 @@
 - `npm install`
 - Dev: `npm run dev:server` serves ws and http on :8090.
 - Dev: `npm run dev:client` serves the client on :5173. Open that one in the browser.
-- Build: `npm run build` typechecks all packages, then builds `@cs2d/client` with Vite into `packages/client/dist/`.
+- Build: `npm run build` typechecks all packages first.
+- It then builds the client with Vite. The output lands in `packages/client/dist/`.
 - The server has no build step. It runs its source through `tsx`, a runtime dependency.
 - Prod (single-server): `npm start` serves the built client from `packages/client/dist/` and the game/ws API on :8090. No Vite needed.
 - Tests: `npm test` runs Vitest for shared, server and client.
