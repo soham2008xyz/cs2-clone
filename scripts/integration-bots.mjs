@@ -1,12 +1,16 @@
 // Bot-vs-bot smoke test: fills a fast-timed room to 5v5 with bots and watches
 // several rounds complete autonomously (buying, pathing, engaging, plant/defuse)
 // without the server crashing or the match stalling. Runs one match per map the
-// menu offers (GET /rooms, minus the dev-only testarena), all at once on one
-// server: the matches wait on round timers, not CPU.
+// server registers (GET /rooms), all at once on one server: the matches wait on
+// round timers, not CPU. The utility check runs only on maps with utility spots.
 //   node scripts/integration-bots.mjs
 //   CS2D_ITEST_MAP=mirage,inferno node scripts/integration-bots.mjs   # only these maps
+import { tsImport } from 'tsx/esm/api';
 import WebSocket from 'ws';
 import { spawnServer } from './lib/spawn-server.mjs';
+
+// read utility spots from the shared map data, so a map gains the check when it gains spots
+const { getMap } = await tsImport('../packages/shared/src/index.ts', import.meta.url);
 
 let PORT; // picked by the OS; set once the server is up
 /** Collapse CR/LF so values from the server can't forge extra log lines. */
@@ -20,9 +24,6 @@ const fail = (msg) => {
 };
 const ok = (msg) => console.log(`✓ ${oneLine(msg)}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// testarena is the 1v1 round-test map: no buy-time utility anchors, and the menu hides it
-const SKIP_BY_DEFAULT = new Set(['testarena']);
 
 let server;
 const sockets = new Set();
@@ -46,7 +47,8 @@ async function waitFor(desc, cond, timeoutMs = 20000) {
 }
 
 async function main() {
-  const srv = await spawnServer({ env: { CS2D_FAST: '1', CS2D_AFK_ROUNDS: '0' } });
+  // every map's room is created at once, before its observer joins: allow that many empty rooms
+  const srv = await spawnServer({ env: { CS2D_FAST: '1', CS2D_AFK_ROUNDS: '0', CS2D_MAX_IDLE_ROOMS_PER_IP: '16' } });
   server = srv.proc;
   PORT = srv.port;
   ok(`server up on :${PORT}`);
@@ -56,7 +58,7 @@ async function main() {
   const { maps: registered } = await listRes.json();
   const maps = process.env.CS2D_ITEST_MAP
     ? process.env.CS2D_ITEST_MAP.split(',').map((m) => m.trim())
-    : registered.filter((m) => !SKIP_BY_DEFAULT.has(m));
+    : registered;
   if (!maps?.length) return fail('no maps to test');
   for (const m of maps) if (!registered.includes(m)) return fail(`map ${m} is not registered (${registered.join(', ')})`);
 
@@ -148,8 +150,13 @@ async function runMatch(MAP, log) {
   log.push(`  T wins: ${tWins}, CT wins: ${ctWins} (over ${state.rounds.length} rounds)`);
 
   // bots buy utility from round 2 on and throw it at map anchors while executing
-  if (state.nadeThrows === 0) throw new Error(`${MAP}: no bot threw any utility over the observed rounds`);
-  ok(`bots threw utility ${state.nadeThrows} time(s) at map anchors`);
+  if (getMap(MAP).utilitySpots.length === 0) {
+    ok(`utility check skipped: ${MAP} has no utility spots (${state.nadeThrows} throw(s) seen)`);
+  } else if (state.nadeThrows === 0) {
+    throw new Error(`${MAP}: no bot threw any utility over the observed rounds`);
+  } else {
+    ok(`bots threw utility ${state.nadeThrows} time(s) at map anchors`);
+  }
 
   ws.close(); // leave the room; it empties and the manager reaps it
   sockets.delete(ws);

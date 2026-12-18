@@ -13,7 +13,7 @@
 - Prod (single-server): `npm start` serves the built client from `packages/client/dist/` and the game/ws API on :8090. No Vite needed.
 - Tests: `npm test` runs Vitest for shared + server + client. `npm run test:coverage` same. `npm run test:integration` runs three scripts:
   - `scripts/integration-round.mjs`: 2-client round/economy/utility e2e.
-  - `scripts/integration-bots.mjs`: 5v5 bot-vs-bot on every menu map at once. `CS2D_ITEST_MAP=mirage,inferno` narrows it.
+  - `scripts/integration-bots.mjs`: 5v5 bot-vs-bot on every registered map at once (the utility check skips maps without utility spots, such as testarena). `CS2D_ITEST_MAP=mirage,inferno` narrows it.
   - `scripts/integration-malformed.mjs`: bad client input must not crash the server.
 - Smoke: `npm run test:smoke` checks that the server serves the built client (run `npm run build` first).
 - Typecheck (src + tests, all packages): `npm run typecheck`.

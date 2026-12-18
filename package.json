@@ -23,6 +23,7 @@
     "start": "npm run start -w @cs2d/server"
   },
   "devDependencies": {
+    "tsx": "^4.23.15",
     "ws": "^8.23.2"
   }
 }

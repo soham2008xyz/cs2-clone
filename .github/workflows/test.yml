@@ -46,7 +46,7 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      # Bot matches run on every map in the menu (see scripts/integration-bots.mjs)
+      # Bot matches run on every registered map (see scripts/integration-bots.mjs)
       - name: Run integration tests
         run: npm run test:integration
 
