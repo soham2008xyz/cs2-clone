@@ -113,7 +113,7 @@ describe('flashbang', () => {
     d.t.pos = { x: 300, y: 150 };
     d.t.nades = ['flash'];
     d.send(d.t.id, 0, { w: 4 });
-    step(d.room, 1);
+    step(d.room, Math.round(0.25 * TICK_RATE)); // the room makes a fresh grenade draw wait
     d.send(d.t.id, BTN.ATTACK);
     step(d.room, 1);
     const nade = [...guts(d.room).activeNades.values()][0];
