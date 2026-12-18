@@ -110,9 +110,9 @@ async function checkMalformedCase(code, { label, frames }) {
   console.log(`✓ survived: ${label}`);
 }
 
-async function checkMalformedMessages(code) {
-  for (const c of MALFORMED_CASES) await checkMalformedCase(code, c);
-}
+/** Runs the cases one after another; the chain rejects at the first case that kills the server. */
+const checkMalformedMessages = (code) =>
+  MALFORMED_CASES.reduce((prev, c) => prev.then(() => checkMalformedCase(code, c)), Promise.resolve());
 
 /** Raw protocol abuse: an invalid opcode (on a real and an unknown room) and an oversized frame. */
 async function checkBadFrames(code) {
