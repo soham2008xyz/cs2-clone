@@ -194,7 +194,7 @@ describe('GameScene.create — camera zoom (#144)', () => {
     s.events.emit('shutdown');
     const before = s.cameras.main.calls.length;
     resizeTo(3840, 2160);
-    expect(s.cameras.main.calls.length).toBe(before);
+    expect(s.cameras.main.calls).toHaveLength(before);
   });
 });
 
