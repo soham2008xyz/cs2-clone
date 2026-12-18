@@ -4,6 +4,7 @@ import {
   getMap,
   getWeapon,
   GRENADES,
+  loadoutFromSelf,
   PFLAG,
   TICK_MS,
   TICK_RATE,
@@ -280,10 +281,10 @@ export class GameScene extends Phaser.Scene {
         if (!this.spawned || (self[1] !== 0 && Math.hypot(self[1] - this.predictor.pos.x, self[2] - this.predictor.pos.y) > 200)) {
           // first snapshot or teleport (round start respawn): snap hard
           this.predictor.pos = { x: self[1], y: self[2] };
-          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, false);
+          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, false, msg.me && loadoutFromSelf(msg.me));
           this.spawned = true;
         } else {
-          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, canMove);
+          this.predictor.reconcile({ x: self[1], y: self[2] }, msg.a, canMove, msg.me && loadoutFromSelf(msg.me));
         }
         this.game.events.emit('hud:self', {
           hp: this.myHp,
@@ -705,11 +706,10 @@ export class GameScene extends Phaser.Scene {
       this.accumulator -= TICK_MS;
       const aim = this.pointerAim();
       const buttons = this.pollButtons();
-      const mobility = this.me ? getWeapon(this.me.weapon).mobility : 1;
       const canMove = this.alive && this.match?.ph !== 'freeze';
       const input = this.predictor.buildInput(buttons, aim, this.lastServerTick, this.pendingSlot, this.alive || this.spectateTarget < 0 || this.spectateTarget === this.myId ? undefined : this.spectateTarget);
       this.pendingSlot = undefined;
-      this.predictor.applyLocal(input, canMove, mobility);
+      this.predictor.applyLocal(input, canMove);
       this.conn.send(input);
     }
   }
