@@ -329,14 +329,28 @@ const isSnapshot = (v: Record<string, unknown>): boolean =>
 
 const isRosterEntry: Check = (v) => isObj(v) && isNum(v.id) && isAnyStr(v.name) && isTeam(v.team) && isNum(v.k) && isNum(v.d);
 
-/** Shape check per server message type. */
-const SERVER_SHAPES = new Map<unknown, (v: Record<string, unknown>) => boolean>([
-  ['s', isSnapshot],
-  ['welcome', (v) => isNum(v.id) && isAnyStr(v.map) && isNum(v.tick) && optNum(v.pv) && optStr(v.rt)],
-  ['roster', (v) => Array.isArray(v.players) && v.players.every(isRosterEntry)],
-  ['chat', (v) => isAnyStr(v.from) && isAnyStr(v.text) && (v.team === null || isTeam(v.team))],
-  ['pong', (v) => isNum(v.t0)],
-]);
+const isWelcome = (v: Record<string, unknown>): boolean =>
+  isNum(v.id) && isAnyStr(v.map) && isNum(v.tick) && optNum(v.pv) && optStr(v.rt);
+const isRoster = (v: Record<string, unknown>): boolean => Array.isArray(v.players) && v.players.every(isRosterEntry);
+const isChat = (v: Record<string, unknown>): boolean =>
+  isAnyStr(v.from) && isAnyStr(v.text) && (v.team === null || isTeam(v.team));
+
+function isServerShape(v: Record<string, unknown>): boolean {
+  switch (v.t) {
+    case 's':
+      return isSnapshot(v);
+    case 'welcome':
+      return isWelcome(v);
+    case 'roster':
+      return isRoster(v);
+    case 'chat':
+      return isChat(v);
+    case 'pong':
+      return isNum(v.t0);
+    default:
+      return false;
+  }
+}
 
 /**
  * Check a decoded server frame against the `ServerMsg` shape: the type of
@@ -345,7 +359,5 @@ const SERVER_SHAPES = new Map<unknown, (v: Record<string, unknown>) => boolean>(
  * Unknown extra fields pass through.
  */
 export function validateServerMsg(v: unknown): ServerMsg | null {
-  if (!isObj(v)) return null;
-  const shape = SERVER_SHAPES.get(v.t);
-  return shape?.(v) ? (v as unknown as ServerMsg) : null;
+  return isObj(v) && isServerShape(v) ? (v as unknown as ServerMsg) : null;
 }
