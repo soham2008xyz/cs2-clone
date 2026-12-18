@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Node = { connect: ReturnType<typeof vi.fn>; [k: string]: unknown };
@@ -68,6 +69,7 @@ beforeEach(() => {
   created.gains.length = created.oscs.length = created.sources.length = created.filters.length = created.panners.length = 0;
   vi.stubGlobal('AudioContext', FakeAudioContext);
   vi.stubGlobal('StereoPannerNode', FakePanner);
+  localStorage.clear();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -132,6 +134,25 @@ describe('synth.play', () => {
 });
 
 describe('synth mute and unlock', () => {
+  it('saves the mute setting and restores it on the next load, starting the master gain at zero', async () => {
+    let synth = await load();
+    synth.toggleMute();
+    expect(localStorage.getItem('cs2d:muted')).toBe('1');
+    synth = await load();
+    expect(synth.isMuted()).toBe(true);
+    synth.unlockAudio();
+    expect((created.gains[0] as Node & { gain: { value: number } }).gain.value).toBe(0);
+    synth.toggleMute();
+    expect(localStorage.getItem('cs2d:muted')).toBe('0');
+  });
+
+  it('falls back to unmuted when storage is unavailable', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } });
+    const synth = await load();
+    expect(synth.isMuted()).toBe(false);
+    expect(synth.toggleMute()).toBe(true);
+  });
+
   it('toggleMute flips the flag and the master gain, and mutes playback', async () => {
     const synth = await load();
     synth.unlockAudio(); // creates the context and master gain

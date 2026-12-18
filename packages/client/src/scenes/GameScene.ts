@@ -39,6 +39,8 @@ import { initPause, teardownPause } from '../pause.js';
 
 /** How long the disconnect message stays up before the player returns to the menu. */
 const SESSION_END_DELAY_MS = 3000;
+/** How long after a buy request a money drop still counts as that purchase (plays the buy sound). */
+const BUY_CONFIRM_MS = 1000;
 /** Close code the browser reports when a socket drops without a close frame. */
 const ABNORMAL_CLOSE = 1006;
 
@@ -121,15 +123,18 @@ export class GameScene extends Phaser.Scene {
   private listener = { x: 0, y: 0 }; // positional-audio ear (camera subject)
   private nextBeepAt = 0;
   private wasReloading = false;
+  /** Until when a money drop counts as a purchase we asked for (scene time, ms). */
+  private buyPendingUntil = 0;
 
   constructor() {
     super('Game');
   }
 
   create(): void {
-    (window as unknown as { __scene: GameScene }).__scene = this; // debug/testing handle
+    if (import.meta.env.DEV) (window as unknown as { __scene?: GameScene }).__scene = this; // dev-only debug handle
     this.buyOpen = false; // scene instances are reused on restart
     this.attackLatched = false;
+    this.buyPendingUntil = 0;
     this.paused = false;
     this.reconnectAttempt = 0;
     this.map = getMap(session.map);
@@ -179,7 +184,7 @@ export class GameScene extends Phaser.Scene {
     hotkey('THREE', () => (this.pendingSlot = 3));
     hotkey('FOUR', () => (this.pendingSlot = 4));
     hotkey('SPACE', () => this.spectateIndex++);
-    hotkey('M', () => toggleMute());
+    hotkey('M', () => this.game.events.emit('hud:mute', toggleMute()));
     this.input.once('pointerdown', () => unlockAudio()); // browsers gate audio behind a gesture
     hotkey('OPEN_BRACKET', () => this.conn.send({ t: 'team', team: 'T' }));
     hotkey('CLOSED_BRACKET', () => this.conn.send({ t: 'team', team: 'CT' }));
@@ -195,6 +200,8 @@ export class GameScene extends Phaser.Scene {
       this.pingTimer?.destroy();
       this.reconnectTimer?.remove(false);
       teardownPause();
+      const w = window as unknown as { __scene?: GameScene };
+      if (w.__scene === this) delete w.__scene;
     });
 
     initPause({
@@ -252,7 +259,10 @@ export class GameScene extends Phaser.Scene {
     this.conn.onSnapshot = (msg) => {
       this.buffer.push(msg);
       this.lastServerTick = msg.k;
-      if (msg.me) this.me = msg.me;
+      if (msg.me) {
+        if (this.me && msg.me.money < this.me.money && this.time.now < this.buyPendingUntil) sfx('buy');
+        this.me = msg.me;
+      }
       this.match = msg.m ?? null;
       this.groundItems = msg.g ?? [];
       this.nades = msg.n ?? [];
@@ -507,7 +517,8 @@ export class GameScene extends Phaser.Scene {
 
   private onBuy(item: string): void {
     this.conn.send({ t: 'buy', item });
-    sfx('buy');
+    // the sound waits for the server to take the money, so a refused buy stays silent
+    this.buyPendingUntil = this.time.now + BUY_CONFIRM_MS;
   }
 
   /** Additive glow burst for HE / C4 detonations. */

@@ -19,7 +19,7 @@ import {
 import type { Room } from '../room.js';
 import type { Sighting } from '../visibility.js';
 import { actionDurationTicks } from './bomb.js';
-import { buyingAllowed } from './buy.js';
+import { buyingAllowed, buyTimeOpen } from './buy.js';
 import { smokeRadius } from './grenades.js';
 import { activeWeapon, slotOf, type ActiveNade, type GroundWeapon, type PlayerConn, type QueuedEvent } from './types.js';
 
@@ -57,6 +57,7 @@ function matchSnap(room: Room, p: PlayerConn, bombVisible: boolean): MatchSnap {
     st: room.score.T,
     sct: room.score.CT,
   };
+  if (buyTimeOpen(room)) m.bt = 1;
   if (room.bomb.mode === 'dropped' && bombVisible) m.bomb = [room.bomb.pos.x, room.bomb.pos.y, 0];
   if (room.bomb.mode === 'planted') m.bomb = [room.bomb.pos.x, room.bomb.pos.y, 1];
   if (p.actionStartTick > 0) {

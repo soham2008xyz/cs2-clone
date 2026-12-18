@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { SelfState } from '@cs2d/shared';
-import { hpLabel, killfeedColor, nadeColor, teamChatColor, weaponLines } from '../src/scenes/presentation.js';
+import type { MatchSnap, SelfState } from '@cs2d/shared';
+import { buyBlockedReason, hpLabel, killfeedColor, nadeColor, teamChatColor, weaponLines } from '../src/scenes/presentation.js';
 
 const self = (over: Partial<SelfState> = {}): SelfState => ({
   ammo: 20,
@@ -79,5 +79,21 @@ describe('nadeColor', () => {
     expect(nadeColor('he')).toBe(0x556b2f);
     expect(nadeColor('molotov')).toBe(0x8b3a1a);
     expect(nadeColor('incendiary')).toBe(0x8b3a1a);
+  });
+});
+
+describe('buyBlockedReason', () => {
+  const me = (over: Partial<SelfState> = {}): SelfState => ({ ammo: 0, reserve: 0, armor: 0, money: 800, slot: 2, weapon: 'glock', reload: 0, ...over });
+  const m = (over: Partial<MatchSnap> = {}): MatchSnap => ({ ph: 'live', end: 0, rn: 1, st: 0, sct: 0, ...over });
+
+  it.each([
+    ['buying is allowed', true, me({ buy: 1 }), m({ bt: 1 }), null],
+    ['dead', false, me(), m({ bt: 1 }), 'Dead players cannot buy'],
+    ['no snapshot yet', true, null, null, 'Buying opens when the round starts'],
+    ['warmup', true, me(), m({ ph: 'waiting' }), 'Buying opens when the round starts'],
+    ['out of the buy zone in buy time', true, me(), m({ ph: 'freeze', bt: 1 }), 'Not in buy zone'],
+    ['after the buy window', true, me(), m(), 'Buy time over'],
+  ] as const)('%s', (_label, alive, self, match, reason) => {
+    expect(buyBlockedReason(alive, self, match)).toBe(reason);
   });
 });

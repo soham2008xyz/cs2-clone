@@ -9,7 +9,7 @@ const { HudScene } = await import('../src/scenes/HudScene.js');
 interface HudInternals {
   add: FakeObject;
   scale: { width: number; height: number; on: () => void };
-  input: { keyboard: FakeEmitter };
+  input: { keyboard: FakeEmitter; setDefaultCursor: ReturnType<typeof vi.fn> };
   game: { events: FakeEmitter };
   events: FakeEmitter;
   time: { now: number };
@@ -63,7 +63,7 @@ beforeEach(() => {
   hud = new HudScene() as unknown as HudInternals;
   hud.add = fakeFactory().add;
   hud.scale = { width: 800, height: 600, on: () => {} };
-  hud.input = { keyboard: new FakeEmitter() };
+  hud.input = { keyboard: new FakeEmitter(), setDefaultCursor: vi.fn() };
   hud.game = { events: new FakeEmitter() };
   hud.events = new FakeEmitter();
   hud.time = { now: 0 };
@@ -138,12 +138,14 @@ describe('HudScene timer and scores', () => {
   });
 
   it('announces buy menu open/close to other scenes', () => {
+    sendSelf({ me: me({ buy: 1 }) });
     hud.input.keyboard.emit('keydown-B');
     hud.input.keyboard.emit('keydown-B');
     expect(hud.game.events.payloads('buy:toggle')).toEqual([[true], [false]]);
   });
 
   it('closes an open buy menu once buying is no longer allowed', () => {
+    sendSelf({ me: me({ buy: 1 }) });
     hud.input.keyboard.emit('keydown-B');
     expect(hud.buyOpen).toBe(true);
     sendSelf({ me: me({ buy: 1 }) });
@@ -209,6 +211,8 @@ interface HudMore extends Omit<HudInternals, 'tweens'> {
   hurtOverlay: FakeObject;
   crosshair: FakeObject;
   hitmarker: FakeObject;
+  buyHint: FakeObject;
+  muteText: FakeObject;
   tweens: { add: ReturnType<typeof vi.fn> };
   update(): void;
 }
@@ -220,6 +224,10 @@ function key(emitter: FakeEmitter, name: string, ev: Partial<KeyboardEvent> = {}
   emitter.emit(name, { preventDefault: vi.fn(), ...ev });
 }
 
+function allowBuy(): void {
+  more.game.events.emit('hud:self', { hp: 100, alive: true, me: me({ buy: 1 }), team: 'T', match: match({ ph: 'freeze', bt: 1 }) });
+}
+
 describe('HudScene interaction', () => {
   beforeEach(() => {
     const factory = fakeFactory();
@@ -227,7 +235,7 @@ describe('HudScene interaction', () => {
     more = new HudScene() as unknown as HudMore;
     more.add = factory.add;
     more.scale = { width: 800, height: 600, on: () => {} };
-    more.input = { keyboard: new FakeEmitter(), activePointer: { x: 100, y: 120 } } as never;
+    more.input = { keyboard: new FakeEmitter(), activePointer: { x: 100, y: 120 }, setDefaultCursor: vi.fn() } as never;
     more.game = { events: new FakeEmitter() };
     more.events = new FakeEmitter();
     more.time = { now: 1000 };
@@ -236,6 +244,7 @@ describe('HudScene interaction', () => {
   });
 
   it('B toggles the buy menu and tells the game scene', () => {
+    allowBuy();
     key(more.input.keyboard, 'keydown-B');
     expect(more.buyOpen).toBe(true);
     expect(more.game.events.payloads('buy:toggle')).toEqual([[true]]);
@@ -244,6 +253,7 @@ describe('HudScene interaction', () => {
   });
 
   it('ignores B while the chat box has focus', () => {
+    allowBuy();
     more.game.events.emit('chat:toggle', true);
     key(more.input.keyboard, 'keydown-B');
     expect(more.buyOpen).toBe(false);
@@ -339,13 +349,18 @@ describe('HudScene interaction', () => {
     expect(methodsCalled(more.hitmarker)).not.toContain('lineBetween');
   });
 
-  it('hides the crosshair while the buy menu is open', () => {
+  it('swaps the crosshair for the system pointer while the buy menu is open', () => {
+    const input = more.input as unknown as { setDefaultCursor: ReturnType<typeof vi.fn> };
+    allowBuy();
     more.update();
     expect(methodsCalled(more.crosshair).filter((m) => m === 'lineBetween')).toHaveLength(4);
     key(more.input.keyboard, 'keydown-B');
+    expect(input.setDefaultCursor).toHaveBeenLastCalledWith('default');
     more.crosshair.calls.length = 0;
     more.update();
     expect(methodsCalled(more.crosshair)).not.toContain('lineBetween');
+    key(more.input.keyboard, 'keydown-B');
+    expect(input.setDefaultCursor).toHaveBeenLastCalledWith('none');
   });
 
   it('expires killfeed lines and stacks the rest', () => {
@@ -359,7 +374,7 @@ describe('HudScene interaction', () => {
     expect(first.destroyed).toBe(true);
     expect(more.killfeed).toHaveLength(1);
     expect(second.x).toBe(800 - 16);
-    expect(second.y).toBe(16);
+    expect(second.y).toBe(30); // below the ping readout, which sits at the same right edge
   });
 
   it('lists the match result sorted by kills, marking bots', () => {
@@ -389,5 +404,83 @@ describe('HudScene interaction', () => {
     more.game.events.emit('hud:spectate', 'X');
     expect(more.pingText.text).toBe(''); // still the initial empty label: handlers were removed
     expect(more.spectateText.text).toBe('');
+  });
+
+  it('keeps the first killfeed line clear of the ping readout', () => {
+    more.game.events.emit('hud:kill', { killer: 'A', victim: 'B', weapon: 'AK-47', meKiller: false, meVictim: false });
+    more.update();
+    const ping = more.pingText as unknown as { y: number };
+    expect(more.killfeed[0].text.y).toBeGreaterThanOrEqual(ping.y + 14);
+  });
+
+  it('hides a held-open scoreboard when the window loses focus', () => {
+    key(more.input.keyboard, 'keydown-TAB');
+    expect(more.scorePanel.visible).toBe(true);
+    more.game.events.emit('blur');
+    expect(more.scorePanel.visible).toBe(false);
+  });
+
+  it('stops listening for window blur on shutdown', () => {
+    more.events.emit('shutdown');
+    key(more.input.keyboard, 'keydown-TAB');
+    more.game.events.emit('blur');
+    expect(more.scorePanel.visible).toBe(true);
+  });
+
+  it('keeps B from opening the menu when buying is not allowed, and says why', () => {
+    more.game.events.emit('hud:self', { hp: 100, alive: true, me: me(), team: 'T', match: match({ ph: 'freeze', bt: 1 }) });
+    key(more.input.keyboard, 'keydown-B');
+    expect(more.buyOpen).toBe(false);
+    expect(more.game.events.payloads('buy:toggle')).toEqual([]);
+    expect(more.buyHint.text).toBe('Not in buy zone');
+    expect(more.buyHint.visible).toBe(true);
+    more.time.now = 5000;
+    more.update();
+    expect(more.buyHint.visible).toBe(false);
+  });
+
+  it('says why when the menu closes because buying ended', () => {
+    allowBuy();
+    key(more.input.keyboard, 'keydown-B');
+    more.game.events.emit('hud:self', { hp: 100, alive: true, me: me(), team: 'T', match: match() });
+    expect(more.buyOpen).toBe(false);
+    expect(more.buyHint.text).toBe('Buy time over');
+  });
+
+  it('shows a mute indicator that follows the M toggle', () => {
+    expect(more.muteText.visible).toBe(false);
+    more.game.events.emit('hud:mute', true);
+    expect(more.muteText.visible).toBe(true);
+    more.game.events.emit('hud:mute', false);
+    expect(more.muteText.visible).toBe(false);
+  });
+});
+
+describe('HudScene redraw and layout', () => {
+  it('sets the timer colour once for a run of identical snapshots', () => {
+    for (let i = 0; i < 5; i++) sendSelf({ match: match({ ph: 'waiting' }) });
+    expect(hud.timerText.calls.filter((c) => c.method === 'setColor')).toHaveLength(1);
+    sendSelf({ match: match({ ph: 'live' }) });
+    expect(hud.timerText.calls.filter((c) => c.method === 'setColor')).toHaveLength(2);
+  });
+
+  it('resizes the hurt and blind overlays to the screen on layout', () => {
+    let onResize: (() => void) | undefined;
+    const scene = new HudScene() as unknown as HudMore;
+    Object.assign(scene, {
+      add: fakeFactory().add,
+      scale: { width: 800, height: 600, on: (_e: string, fn: () => void) => (onResize = fn) },
+      input: { keyboard: new FakeEmitter(), setDefaultCursor: vi.fn() },
+      game: { events: new FakeEmitter() },
+      events: new FakeEmitter(),
+      time: { now: 0 },
+      tweens: { add: vi.fn() },
+    });
+    scene.create();
+    Object.assign(scene.scale, { width: 2560, height: 1440 });
+    onResize!();
+    for (const overlay of [scene.hurtOverlay, scene.blindOverlay]) {
+      expect(overlay.calls.findLast((c) => c.method === 'setSize')?.args).toEqual([2560, 1440]);
+    }
   });
 });

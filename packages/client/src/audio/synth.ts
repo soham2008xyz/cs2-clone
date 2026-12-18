@@ -16,16 +16,26 @@ export interface SynthParams {
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-let muted = false;
-
+const MUTE_KEY = 'cs2d:muted';
 const MASTER_VOLUME = 0.5;
+
+/** Storage can be missing or throw (privacy modes, blocked site data). */
+function loadMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+let muted = loadMuted();
 
 function ensureCtx(): AudioContext | null {
   if (ctx) return ctx;
   try {
     ctx = new AudioContext();
     master = ctx.createGain();
-    master.gain.value = MASTER_VOLUME;
+    master.gain.value = muted ? 0 : MASTER_VOLUME;
     master.connect(ctx.destination);
   } catch {
     ctx = null; // no audio support — stay silent
@@ -42,6 +52,11 @@ export function unlockAudio(): void {
 export function toggleMute(): boolean {
   muted = !muted;
   if (master) master.gain.value = muted ? 0 : MASTER_VOLUME;
+  try {
+    localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+  } catch {
+    // not saved; the toggle still applies to this session
+  }
   return muted;
 }
 
