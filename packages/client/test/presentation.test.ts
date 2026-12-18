@@ -89,11 +89,11 @@ describe('buyBlockedReason', () => {
   it.each([
     ['buying is allowed', true, me({ buy: 1 }), m({ bt: 1 }), null],
     ['dead', false, me(), m({ bt: 1 }), 'Dead players cannot buy'],
-    ['no snapshot yet', true, null, null, 'Buying opens when the round starts'],
+    ['no snapshot yet', true, undefined, undefined, 'Buying opens when the round starts'],
     ['warmup', true, me(), m({ ph: 'waiting' }), 'Buying opens when the round starts'],
     ['out of the buy zone in buy time', true, me(), m({ ph: 'freeze', bt: 1 }), 'Not in buy zone'],
     ['after the buy window', true, me(), m(), 'Buy time over'],
   ] as const)('%s', (_label, alive, self, match, reason) => {
-    expect(buyBlockedReason(alive, self, match)).toBe(reason);
+    expect(buyBlockedReason({ alive, me: self, match })).toBe(reason);
   });
 });

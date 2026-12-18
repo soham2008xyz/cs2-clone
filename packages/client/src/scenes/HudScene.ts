@@ -136,10 +136,10 @@ export class HudScene extends Phaser.Scene {
     this.game.events.on('hud:ping', this.onPing, this);
     this.game.events.on('hud:matchend', this.onMatchEnd, this);
     this.game.events.on('chat:toggle', this.onChatToggle, this);
-    this.game.events.on('hud:mute', this.onMute, this);
-    this.game.events.on('hud:volume', this.onVolume, this);
+    this.game.events.on('hud:mute', this.onMute);
+    this.game.events.on('hud:volume', this.onVolume);
     // Phaser re-emits window blur; a Tab held while alt-tabbing away never sends its keyup
-    this.game.events.on('blur', this.onBlur, this);
+    this.game.events.on('blur', this.onBlur);
     this.events.once('shutdown', () => {
       this.game.events.off('hud:self', this.onSelf, this);
       this.game.events.off('hud:kill', this.onKill, this);
@@ -151,9 +151,9 @@ export class HudScene extends Phaser.Scene {
       this.game.events.off('hud:ping', this.onPing, this);
       this.game.events.off('hud:matchend', this.onMatchEnd, this);
       this.game.events.off('chat:toggle', this.onChatToggle, this);
-      this.game.events.off('hud:mute', this.onMute, this);
-      this.game.events.off('hud:volume', this.onVolume, this);
-      this.game.events.off('blur', this.onBlur, this);
+      this.game.events.off('hud:mute', this.onMute);
+      this.game.events.off('hud:volume', this.onVolume);
+      this.game.events.off('blur', this.onBlur);
     });
 
     this.scale.on('resize', () => this.layout());
@@ -229,7 +229,7 @@ export class HudScene extends Phaser.Scene {
   private onBuyKey(): void {
     if (!this.buyOpen) {
       const self = this.lastSelf;
-      const reason = buyBlockedReason(self?.alive ?? false, self?.me ?? null, self?.match ?? null);
+      const reason = buyBlockedReason({ alive: self?.alive ?? false, me: self?.me ?? undefined, match: self?.match ?? undefined });
       if (reason) {
         this.showBuyHint(reason);
         return;
@@ -280,19 +280,19 @@ export class HudScene extends Phaser.Scene {
 
   // ── event handlers ────────────────────────────────────────────────────────
 
-  private onMute(muted: boolean): void {
+  private readonly onMute = (muted: boolean): void => {
     this.muteText.setVisible(muted);
-  }
+  };
 
-  private onVolume(level: number): void {
+  private readonly onVolume = (level: number): void => {
     const muted = this.muteText.visible ? ' (muted)' : '';
     this.volumeText.setText(`VOL ${Math.round(level * 100)}%${muted}`).setVisible(true);
     this.volumeUntil = this.time.now + VOLUME_HINT_MS;
-  }
+  };
 
-  private onBlur(): void {
+  private readonly onBlur = (): void => {
     this.scorePanel.setVisible(false);
-  }
+  };
 
   private onChatToggle(open: boolean): void {
     this.chatOpen = open;
@@ -380,7 +380,7 @@ export class HudScene extends Phaser.Scene {
     // close the buy menu when buying is over, and say why
     if (this.buyOpen && me && !me.buy) {
       this.toggleBuy();
-      const reason = buyBlockedReason(alive, me, match);
+      const reason = buyBlockedReason({ alive, me, match });
       if (reason) this.showBuyHint(reason);
     }
 

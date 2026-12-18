@@ -20,8 +20,18 @@ export function weaponLines(me: SelfState): { ammo: string; weapon: string } {
   return { ammo: `${me.ammo} / ${me.reserve}`, weapon };
 }
 
-/** Why the buy menu won't open (null when it may). `bt` on the match says whether it is still buy time. */
-export function buyBlockedReason(alive: boolean, me: SelfState | null, match: MatchSnap | null): string | null {
+/** What buyBlockedReason needs; `me` and `match` are absent before the first snapshot. */
+export interface BuyState {
+  alive: boolean;
+  me?: SelfState;
+  match?: MatchSnap;
+}
+
+/**
+ * Why the buy menu won't open (null when it may). `bt` on the match says whether it is still buy time.
+ * Optional fields rather than `| null` unions: Codacy reads @cs2d/shared types as any and flags such unions.
+ */
+export function buyBlockedReason({ alive, me, match }: BuyState) {
   if (me?.buy) return null;
   if (!alive) return 'Dead players cannot buy';
   if (!me || !match || match.ph === 'waiting') return 'Buying opens when the round starts';
