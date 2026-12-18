@@ -45,11 +45,15 @@ Other scripts:
 
 ## Architecture
 
-The core idea: **`packages/shared` is a deterministic, dependency-free simulation that the server and the client both run.** Server and client import it as TypeScript source (`"exports": "./src/index.ts"`, no build step), and everything public goes through `shared/src/index.ts`. A rule that touches movement, combat, economy, vision or the protocol belongs in `shared/`. Split it between server and client and prediction drifts from the authoritative result.
+The core idea: **`packages/shared` is a deterministic, dependency-free simulation that the server and the client both run.** Server and client import it as TypeScript source (`"exports": "./src/index.ts"`, no build step). Everything public goes through `shared/src/index.ts`. A rule that touches movement, combat, economy, vision or the protocol belongs in `shared/`. Split it between server and client and prediction drifts from the authoritative result.
 
 ### Data flow
 
-1. **Client → server** (`shared/src/net/protocol.ts`). JSON messages, with a `t` discriminator and short keys to keep them small. `InputMsg` carries a sequence number `s`, a `BTN` bitmask `b`, an aim angle `a`, and `k`, the latest server tick the client has seen.
+1. **Client → server** (`shared/src/net/protocol.ts`). JSON messages, with a `t` discriminator and short keys to keep them small. `InputMsg` carries:
+   - `s`, a sequence number
+   - `b`, a `BTN` bitmask
+   - `a`, the aim angle
+   - `k`, the latest server tick the client has seen
 2. **Server tick** (`Room.step()` in `server/src/room.ts`, 60Hz):
    - advance the match phase
    - run the bot FSMs
@@ -57,13 +61,24 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
    - update grenades, pickups and win conditions
    - record positions in the lag compensator
    - every 2nd tick, send a snapshot (30Hz)
-3. **Server → client.** `SnapshotMsg` holds players as positional tuples (`PlayerSnap`, `GroundItem`, `NadeSnap`, `ZoneSnap`), `a` (the last input seq processed for this client), per-client private state `me` (`SelfState`), and one-shot `ev` events. Adding a field means editing the `protocol.ts` types, the server's `broadcastSnapshot`, and the client's consumers.
+3. **Server → client.** `SnapshotMsg` holds:
+   - players and objects as positional tuples (`PlayerSnap`, `GroundItem`, `NadeSnap`, `ZoneSnap`)
+   - `a`, the last input seq processed for this client
+   - `me`, the client's private state (`SelfState`)
+   - `ev`, one-shot events
+
+   To add a field, edit the `protocol.ts` types, the server's `broadcastSnapshot`, and the client's consumers.
 
 ### Server (`packages/server`)
 
-- `app.ts` (`startServer`, started by the thin `index.ts`) is plain `node:http` plus `ws`. It serves `GET /rooms` (the Render health check) and `POST /rooms`, upgrades websockets with `?room=CODE`, and serves the built client for any other GET with an SPA fallback.
-- `RoomManager` creates and reaps `Room`s, which have 4-letter codes. `Room` owns the state and the tick for one match: phases (`waiting → freeze → live → planted → round_end → match_end`) and `step()` stay in `room.ts`. Each area's rules live in `room/*.ts` (`players`, `buy`, `items`, `bomb`, `rounds`, `combat`, `grenades`, `snapshots`, `afk`) as functions that take the `Room`; shared types are in `room/types.ts`.
-- Bots (`bots/`) are `PlayerConn`s with `ws: null`. `bot.think()` produces the same `InputMsg`s a client sends, and they go through `Room.handleInput`. Never give bots a side door into state. `pathfinding.ts` works on the compiled map grid.
+- `app.ts` (`startServer`, started by the thin `index.ts`) is plain `node:http` plus `ws`.
+  - It serves `GET /rooms` (the Render health check) and `POST /rooms`.
+  - It upgrades websockets with `?room=CODE`.
+  - Any other GET gets the built client, with an SPA fallback.
+- `RoomManager` creates and reaps `Room`s, which have 4-letter codes.
+- `Room` owns the state and the tick for one match. Phases (`waiting → freeze → live → planted → round_end → match_end`) and `step()` stay in `room.ts`.
+- Each area's rules live in `room/*.ts` (`players`, `buy`, `items`, `bomb`, `rounds`, `combat`, `grenades`, `snapshots`, `afk`), as functions that take the `Room`. Shared types are in `room/types.ts`.
+- Bots (`bots/`) are `PlayerConn`s with `ws: null`. `bot.think()` produces the same `InputMsg`s a client sends, and they go through `Room.handleInput`. Never give bots a side door into state; if a bot needs data, expose it the way a client would get it. `pathfinding.ts` works on the compiled map grid.
 - `lagcomp.ts` keeps one second of positions. On a shot, `Room` rewinds targets to `clientSeenTick − INTERP_DELAY_TICKS`, so hits match what the shooter saw.
 
 ### Client (`packages/client`)
@@ -71,7 +86,8 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 - Phaser scenes: `BootScene` → `GameScene` (world, input, networking glue; the biggest file) + `HudScene` (overlay). The room list, create/join and chat are an HTML overlay (`menu.ts`, `chat.ts`), not Phaser.
 - `net/prediction.ts`: `Predictor` applies each input locally with the shared `stepMovement`, then on each snapshot resets to the server position and replays inputs newer than `ack`. `net/interpolation.ts` renders remote players about `INTERP_DELAY_MS` in the past.
 - `net/api.ts` and `net/connection.ts` assume the server is on `:8090` when the page is on `:5173` (dev). Otherwise they use the page origin (prod single-server).
-- Fog of war is a visibility polygon from `shared/sim/vision.ts`, drawn client-side. Smoke zones block it. The server also filters each snapshot per recipient (`broadcastSnapshot`, `server/src/visibility.ts`), so hidden enemies never reach the client.
+- Fog of war is a visibility polygon from `shared/sim/vision.ts`, drawn client-side. Smoke zones block it.
+- The server also filters each snapshot per recipient (`broadcastSnapshot`, `server/src/visibility.ts`). A client does not receive enemies it cannot see.
   - Smoke and fire zones get the same filter.
   - A client out of sight of a grenade pop gets only a coarse sound (`h: 1`).
   - Until a counter-terrorist sees the planted bomb, it gets only the site letter.
@@ -79,7 +95,7 @@ The core idea: **`packages/shared` is a deterministic, dependency-free simulatio
 
 ### Maps
 
-A `MapDef` (`shared/src/map/`) is compiled once by `compile.ts` into a `CompiledMap` grid. The server uses it for collision and pathfinding, and the client uses it for the tilemap and prediction. `dust2.ts` shows the carve-based authoring pattern. `testarena.ts` is the small map the integration tests use. Register new maps in `registry.ts`.
+`compile.ts` compiles each `MapDef` (`shared/src/map/`) once into a `CompiledMap` grid. The server uses the grid for collision and pathfinding. The client uses it for the tilemap and prediction. `dust2.ts` shows the carve-based authoring pattern. `testarena.ts` is the small map the integration tests use. Register new maps in `registry.ts`.
 
 ### Data-driven content
 
@@ -88,5 +104,6 @@ Weapon and grenade stats live in `weapons.data.ts` and `grenades.data.ts`. Add o
 ## Testing notes
 
 - Server tests drive `Room` directly (see `server/test/room*.test.ts`). Look at the helpers there before writing new ones.
-- Client tests run under jsdom with hand-written Phaser fakes (`client/test/phaserFakes.ts`), because Phaser needs a real canvas. Extend the fakes if a new scene test needs more Phaser surface.
+- Client tests run under jsdom, which has no real canvas, so Phaser is replaced by hand-written fakes (`client/test/phaserFakes.ts`).
+- If a new scene test needs more of Phaser, extend those fakes.
 - `.claude/plans/*.md` hold past audit and fix plans. They are history, not current instructions.
