@@ -326,7 +326,7 @@ async function grenadeThrows(A) {
   await waitFor('molotov_ignite', () => takeEvent(A, 'molotov_ignite'), 8000);
   await waitFor('fire zone in snapshot', () => A.zones.some((z) => z[1] === 'fire'), 3000);
   ok('molotov: thrown, ignited, fire zone visible');
-  check(!(A.me.nades?.length > 0), `A should have thrown all 4 grenades, still holding: ${A.me.nades}`);
+  check(!A.me.nades?.length, `A should have thrown all 4 grenades, still holding: ${A.me.nades}`);
   ok('inventory empty after throwing all grenades, auto-switched off slot 4');
 }
 
