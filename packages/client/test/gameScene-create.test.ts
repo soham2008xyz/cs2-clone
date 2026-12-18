@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { PFLAG, type GameEvent, type PlayerSnap, type RosterEntry, type SnapshotMsg, type WelcomeMsg } from '@cs2d/shared';
+import { PFLAG, PROTOCOL_VERSION, type GameEvent, type PlayerSnap, type RosterEntry, type SnapshotMsg, type WelcomeMsg } from '@cs2d/shared';
 import { fakeFactory, fakeObject, FakeEmitter, type FakeObject } from './phaserFakes.js';
 
 vi.mock('phaser', () => ({
@@ -326,6 +326,26 @@ describe('GameScene.create — welcome', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('accepts a welcome with our protocol version, or none from an older server', () => {
+    s.create();
+    s.conn.onWelcome({ t: 'welcome', id: 9, map: 'testarena', tick: 0, pv: PROTOCOL_VERSION });
+    expect(s.myId).toBe(9);
+    s.create();
+    s.conn.onWelcome({ t: 'welcome', id: 4, map: 'testarena', tick: 0 });
+    expect(s.myId).toBe(4);
+  });
+
+  it('leaves with a reload hint when the server speaks another protocol version', () => {
+    s.create();
+    s.conn.onWelcome({ t: 'welcome', id: 9, map: 'testarena', tick: 0, pv: PROTOCOL_VERSION + 1 });
+    expect(s.myId).toBe(-1);
+    expect(s.conn.disconnect).toHaveBeenCalled();
+    expect(s.statusText.text).toBe('This room needs a newer client — reload the page');
+    const [, done] = (s.time.delayedCall as Mock).mock.calls.at(-1) as [number, () => void];
+    done();
+    expect(s.game.events.payloads('session:end')).toEqual([['This room needs a newer client — reload the page']]);
   });
 
   it('saves the resume token even when it restarts for a map mismatch', () => {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { DEFAULT_PISTOL, encode, getWeapon, MAX_HP, START_MONEY, type TeamId, type Vec2 } from '@cs2d/shared';
+import { DEFAULT_PISTOL, encode, getWeapon, MAX_HP, PROTOCOL_VERSION, START_MONEY, type TeamId, type Vec2 } from '@cs2d/shared';
 import { BotController, type BotDifficulty } from '../bots/bot.js';
 import type { Room } from '../room.js';
 import { assignBomb, dropBomb } from './bomb.js';
@@ -127,7 +127,7 @@ export function removePlayer(room: Room, id: number) {
 }
 
 function sendWelcome(room: Room, p: PlayerConn): void {
-  p.ws?.send(encode({ t: 'welcome', id: p.id, map: room.map.def.name, tick: room.tick, rt: p.resumeToken }));
+  p.ws?.send(encode({ t: 'welcome', id: p.id, map: room.map.def.name, tick: room.tick, pv: PROTOCOL_VERSION, rt: p.resumeToken }));
 }
 
 export function disconnectPlayer(room: Room, id: number, ws: WebSocket | null): void {

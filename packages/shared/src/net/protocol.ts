@@ -151,11 +151,19 @@ export interface RosterEntry {
   dc?: 1; // dropped: slot held for the reconnect grace window
 }
 
+/**
+ * Wire protocol version, sent in `welcome`. Bump it on any change an older
+ * client can't handle (renamed fields, new required data); a client built
+ * for another version leaves and asks the player to reload.
+ */
+export const PROTOCOL_VERSION = 1;
+
 export interface WelcomeMsg {
   t: 'welcome';
   id: number;
   map: string;
   tick: number;
+  pv?: number; // PROTOCOL_VERSION; absent from servers older than the field, which speak version 1
   rt?: string; // resume token: send it back as `join.rt` after a drop to reclaim this slot (same id, team, money, K/D)
 }
 

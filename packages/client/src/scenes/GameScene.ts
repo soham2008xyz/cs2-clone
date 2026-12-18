@@ -5,6 +5,7 @@ import {
   listMaps,
   GRENADES,
   PFLAG,
+  PROTOCOL_VERSION,
   TICK_MS,
   TICK_RATE,
   WEAPONS,
@@ -39,7 +40,8 @@ import { initPause, teardownPause } from '../pause.js';
 
 /** How long the disconnect message stays up before the player returns to the menu. */
 const SESSION_END_DELAY_MS = 3000;
-const UNKNOWN_MAP_MESSAGE = 'This room needs a newer client — reload the page';
+/** Shown when this page is older or newer than the server it reached. */
+const RELOAD_MESSAGE = 'This room needs a newer client — reload the page';
 /** Close code the browser reports when a socket drops without a close frame. */
 const ABNORMAL_CLOSE = 1006;
 
@@ -135,7 +137,7 @@ export class GameScene extends Phaser.Scene {
     this.reconnectAttempt = 0;
     if (!listMaps().includes(session.map)) {
       // a server built after this page loaded can host a map we don't ship
-      this.game.events.emit('session:end', UNKNOWN_MAP_MESSAGE);
+      this.game.events.emit('session:end', RELOAD_MESSAGE);
       return;
     }
     this.map = getMap(session.map);
@@ -237,6 +239,12 @@ export class GameScene extends Phaser.Scene {
 
     this.conn.onWelcome = (msg) => {
       saveResumeToken(session.roomCode, msg.rt); // before any restart, so the rebuilt scene reclaims this slot
+      if ((msg.pv ?? 1) !== PROTOCOL_VERSION) {
+        // this page was built for another server: a reload fetches the matching client
+        this.conn.disconnect();
+        this.endSession(RELOAD_MESSAGE);
+        return;
+      }
       if (msg.map !== session.map) {
         // joined a room running a different map than the menu assumed:
         // fix the session and rebuild the whole game against the right map

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WebSocket } from 'ws';
-import { START_MONEY, TICK_RATE, validateClientMsg } from '@cs2d/shared';
+import { PROTOCOL_VERSION, START_MONEY, TICK_RATE, validateClientMsg } from '@cs2d/shared';
 import { Room, type PlayerConn } from '../src/room.js';
 
 // Fast timings (seconds); reconnectGrace = 1 s = 60 ticks.
@@ -63,6 +63,15 @@ describe('reconnect grace window', () => {
     const welcome = msgs.find((m) => m.t === 'welcome');
     expect(typeof welcome?.rt).toBe('string');
     expect(welcome?.rt).toBe(p.resumeToken);
+  });
+
+  it('sends the protocol version in welcome', () => {
+    const room = make();
+    const { ws, msgs } = fakeWs();
+    room.addPlayer(ws, 'A');
+    const pv = msgs.find((m) => m.t === 'welcome')?.pv;
+    expect(pv).toBeTypeOf('number');
+    expect(pv).toBe(PROTOCOL_VERSION);
   });
 
   it('a team that empties and refills within the window keeps score, round number and money', () => {
