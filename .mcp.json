@@ -4,11 +4,11 @@
       "command": "npx",
       "args": [
         "-y",
-        "dotenv-cli@latest",
+        "dotenv-cli@11.1.0",
         "--",
         "sh",
         "-c",
-        "exec npx -y mcp-remote https://api.sonarcloud.io/mcp --header \"Authorization: Bearer $SONARQUBE_TOKEN\" --header \"SONARQUBE_ORG: soham2008xyz\""
+        "exec npx -y mcp-remote@0.19.0 https://api.sonarcloud.io/mcp --header 'Authorization:Bearer $'{SONARQUBE_TOKEN} --header 'SONARQUBE_ORG:soham2008xyz'"
       ]
     }
   }
