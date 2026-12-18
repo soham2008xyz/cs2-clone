@@ -65,8 +65,11 @@ export function teardownChat(): void {
   active = false;
   onSend = null;
   onToggle = null;
-  logEl?.replaceChildren();
-  logEl?.classList.remove('chat-open');
+  // teardown can run before the first initChat, when the elements are not looked up yet
+  if (logEl) {
+    logEl.replaceChildren();
+    logEl.classList.remove('chat-open');
+  }
   if (inputEl) {
     inputEl.style.display = 'none';
     inputEl.value = '';
@@ -85,5 +88,7 @@ export function appendChatLine(from: string, text: string, color: string, tag = 
   line.textContent = `${tag}${from}: ${text}`;
   logEl.appendChild(line);
   while (logEl.children.length > CHAT_MAX_LINES) logEl.firstElementChild?.remove();
-  setTimeout(() => line.classList.add('faded'), CHAT_LINE_TTL_MS);
+  setTimeout(() => {
+    line.classList.add('faded');
+  }, CHAT_LINE_TTL_MS);
 }

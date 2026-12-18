@@ -133,7 +133,7 @@ export function resumeMenu(error = ''): void {
 
 /** Wires the DOM menu overlay; calls onStart() once a room is chosen and session is populated. */
 export function initMenu(onStart: () => void): void {
-  el('menu-touch-note')?.toggleAttribute('hidden', !isTouchOnly());
+  document.getElementById('menu-touch-note')?.toggleAttribute('hidden', !isTouchOnly());
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
   let polling = false; // the menu is showing (not in a match); polling also needs a visible tab
   let pollErrorShown = false; // the error line holds the poll's own message, which a good poll clears
