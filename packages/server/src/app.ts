@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { listMaps, parseClientMsg, PROTOCOL_VERSION, type ClientMsg, type JoinMsg, type TeamId } from '@cs2d/shared';
+import { listMaps, parseClientMsg, PROTOCOL_VERSION, type ClientMsg, type FillBotsMsg, type JoinMsg, type TeamId } from '@cs2d/shared';
 import { createRoomResponse } from './createRoom.js';
 import { ConnectionLimiter } from './connectionLimits.js';
 import { KeyedRateLimiter } from './rateLimit.js';
@@ -63,7 +63,7 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
         const body = Buffer.concat(chunks).toString('utf8');
         resolve(body ? JSON.parse(body) : {});
       } catch (e) {
-        reject(e);
+        reject(e instanceof Error ? e : new Error(String(e)));
       }
     });
     req.on('error', (e) => {
@@ -75,6 +75,7 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
 }
 
 function serveClient(clientDist: string, req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- clientDist comes from server options, not a request
   if (!existsSync(clientDist)) {
     res.writeHead(200, { 'content-type': 'application/json', ...cors });
     res.end(JSON.stringify({ ok: true, maps: listMaps(), note: 'client not built — run: npm run build' }));
@@ -105,7 +106,7 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     createLimiter.prune();
   }, REAP_INTERVAL_MS);
 
-  const http = createServer(async (req, res) => {
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = parseRequestUrl(req.url);
 
     if (req.method === 'OPTIONS') {
@@ -115,8 +116,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     }
 
     if (url.pathname === '/rooms' && req.method === 'GET') {
+      const body = JSON.stringify({ maps: listMaps(), rooms: manager.list() }); // before the headers, so a throw can still answer 500
       res.writeHead(200, { 'content-type': 'application/json', ...cors });
-      res.end(JSON.stringify({ maps: listMaps(), rooms: manager.list() }));
+      res.end(body);
       return;
     }
 
@@ -134,6 +136,19 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     }
 
     await serveClient(clientDist, req, res, url.pathname);
+  };
+
+  const http = createServer((req, res) => {
+    handleRequest(req, res).catch((err: unknown) => {
+      // a failed request must not become an unhandled rejection that ends the process
+      console.warn(`[http] request failed: ${err instanceof Error ? err.message : String(err)}`);
+      if (res.headersSent) {
+        res.destroy(); // a 200 is already on its way: cut it off rather than end it as if complete
+        return;
+      }
+      res.writeHead(500, cors);
+      res.end();
+    });
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_BYTES });
@@ -207,28 +222,40 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
       console.log(`[room ${meta.code}] ${p.name} joined as ${p.team} (#${p.id}), ${room.players.size} online`);
     };
 
-    const dispatch = (msg: ClientMsg): void => {
-      if (msg.t === 'join' && playerId === null) {
-        join(msg);
-      } else if (playerId === null) {
-        return; // must join before anything else
-      } else if (msg.t === 'i') {
-        room.handleInput(playerId, msg);
-      } else if (msg.t === 'buy') {
-        room.handleBuy(playerId, msg.item);
-      } else if (msg.t === 'bots') {
-        if (room.phase === 'waiting') {
-          room.fillBots(Math.min(5, Math.max(1, msg.perTeam ?? 5)), validDifficulty(msg.difficulty));
-        }
-      } else if (msg.t === 'team') {
-        room.setTeam(playerId, msg.team);
-        playerTeam = room.players.get(playerId)?.team ?? playerTeam; // setTeam may reject (wrong phase/team) — trust the room, not the wire
-      } else if (msg.t === 'chat') {
-        const name = room.players.get(playerId)?.name ?? 'Player';
-        room.broadcastChat(name, playerTeam, msg.text);
-      } else if (msg.t === 'ping') {
-        ws.send(JSON.stringify({ t: 'pong', t0: msg.t0 }));
+    /** Bots may only be added before the match starts; the count per team is clamped to 1..5. */
+    const fillBots = (msg: FillBotsMsg): void => {
+      if (room.phase !== 'waiting') return;
+      room.fillBots(Math.min(5, Math.max(1, msg.perTeam ?? 5)), validDifficulty(msg.difficulty));
+    };
+
+    /** A message from a player who has joined; a second join is ignored. */
+    const handleJoined = (id: number, msg: ClientMsg): void => {
+      switch (msg.t) {
+        case 'i':
+          room.handleInput(id, msg);
+          break;
+        case 'buy':
+          room.handleBuy(id, msg.item);
+          break;
+        case 'bots':
+          fillBots(msg);
+          break;
+        case 'team':
+          room.setTeam(id, msg.team);
+          playerTeam = room.players.get(id)?.team ?? playerTeam; // setTeam may reject (wrong phase/team) — trust the room, not the wire
+          break;
+        case 'chat':
+          room.broadcastChat(room.players.get(id)?.name ?? 'Player', playerTeam, msg.text);
+          break;
+        case 'ping':
+          ws.send(JSON.stringify({ t: 'pong', t0: msg.t0 }));
+          break;
       }
+    };
+
+    const dispatch = (msg: ClientMsg): void => {
+      if (playerId !== null) handleJoined(playerId, msg);
+      else if (msg.t === 'join') join(msg); // must join before anything else
     };
 
     const limiter = new ConnectionLimiter(Date.now());
@@ -265,7 +292,9 @@ export function startServer(options: ServerOptions = {}): Promise<ServerHandle> 
     for (const client of wss.clients) client.terminate();
     return new Promise((resolveClose) => {
       wss.close(() => {
-        http.close(() => resolveClose());
+        http.close(() => {
+          resolveClose();
+        });
         http.closeAllConnections();
       });
     });

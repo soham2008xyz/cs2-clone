@@ -23,12 +23,12 @@ const stepUntil = (r: Room, cond: () => boolean, cap = 800): void => {
   if (!cond()) throw new Error('stepUntil: condition not reached');
 };
 
-function fakeWs(): { msgs: Array<Record<string, unknown>>; ws: WebSocket } {
-  const msgs: Array<Record<string, unknown>> = [];
+function fakeWs(): { msgs: Record<string, unknown>[]; ws: WebSocket } {
+  const msgs: Record<string, unknown>[] = [];
   return { msgs, ws: { send: (raw: string) => msgs.push(JSON.parse(raw)) } as unknown as WebSocket };
 }
 
-const events = (msgs: Array<Record<string, unknown>>): GameEvent[] =>
+const events = (msgs: Record<string, unknown>[]): GameEvent[] =>
   msgs.filter((m): m is Record<string, unknown> & SnapshotMsg => m.t === 's').flatMap((m) => m.ev ?? []);
 
 function feeder(room: Room) {
@@ -212,7 +212,7 @@ describe('defusing speed', () => {
 });
 
 describe('action progress in snapshots', () => {
-  const progressSeen = (msgs: Array<Record<string, unknown>>): number[] =>
+  const progressSeen = (msgs: Record<string, unknown>[]): number[] =>
     msgs
       .filter((m): m is Record<string, unknown> & SnapshotMsg => m.t === 's')
       .map((m) => m.m?.prog)

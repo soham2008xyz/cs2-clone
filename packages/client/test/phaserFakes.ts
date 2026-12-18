@@ -73,8 +73,8 @@ type Handler = (...args: unknown[]) => void;
 
 /** Tiny event emitter matching the on/once/off/emit(context) shape scenes use. */
 export class FakeEmitter {
-  readonly emitted: Array<{ event: string; args: unknown[] }> = [];
-  private readonly handlers = new Map<string, Array<{ fn: Handler; ctx: unknown }>>();
+  readonly emitted: { event: string; args: unknown[] }[] = [];
+  private readonly handlers = new Map<string, { fn: Handler; ctx: unknown }[]>();
 
   on(event: string, fn: Handler, ctx?: unknown): this {
     const list = this.handlers.get(event) ?? [];

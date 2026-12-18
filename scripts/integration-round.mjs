@@ -151,7 +151,16 @@ const syncRoundEnd = (c, timeoutMs = 20000) =>
     return i === -1 ? null : c.events.splice(0, i + 1)[i];
   }, timeoutMs);
 
-async function main() {
+/** A failed expectation: reported by its message alone, without a stack trace. */
+class CheckFailed extends Error {}
+const check = (cond, msg) => {
+  if (!cond) throw new CheckFailed(msg);
+};
+
+const SITE = { x: 12 * 32, y: 6 * 32 };
+
+/** Starts the server, creates a test-arena room and connects one T and one CT. */
+async function setup() {
   const srv = await spawnServer({ env: { CS2D_FAST: '1' } });
   server = srv.proc;
   PORT = srv.port;
@@ -163,7 +172,7 @@ async function main() {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ map: 'testarena', backfillBots: false }),
   });
-  if (!createRes.ok) return fail(`POST /rooms returned ${createRes.status}`);
+  check(createRes.ok, `POST /rooms returned ${createRes.status}`);
   const { code: roomCode } = await createRes.json();
   ok(`created room ${roomCode} (testarena)`);
 
@@ -172,23 +181,26 @@ async function main() {
   await A.connect(roomCode);
   await B.connect(roomCode);
   ok('both clients connected');
+  return { A, B };
+}
 
+/** Pistol round: $800 — deagle ($700) is affordable, an AK must be rejected. */
+async function pistolBuy(A) {
   await waitFor('match freeze', () => A.match?.ph === 'freeze');
   ok('match started (freeze)');
-
-  // pistol round: $800 — deagle ($700) is affordable, an AK must be rejected
   A.buy('ak47');
   await sleep(300);
-  if (A.me?.weapon === 'ak47') return fail('AK-47 must be rejected on pistol-round money');
+  check(A.me?.weapon !== 'ak47', 'AK-47 must be rejected on pistol-round money');
   A.buy('deagle');
   await waitFor('A holds deagle', () => A.me?.weapon === 'deagle');
-  if (A.me.money !== 100) return fail(`A money should be $100 after deagle, got $${A.me.money}`);
+  check(A.me.money === 100, `A money should be $100 after deagle, got $${A.me.money}`);
   ok(`A bought Deagle (money now $${A.me.money}); AK correctly rejected`);
+}
 
+/** Round 1: A eliminates B. */
+async function eliminationRound(A, B) {
   await waitFor('live', () => A.match?.ph === 'live');
   ok('round 1 live');
-
-  // ── Round 1: A eliminates B ──
   await waitFor('A sees B alive', () => B.alive);
   // semi-auto: pulse the trigger (fresh press required per shot)
   let trigger = false;
@@ -202,23 +214,28 @@ async function main() {
   A.idle();
   ok('A killed B');
   const re1 = await syncRoundEnd(A);
-  if (re1.winner !== 'T') return fail(`round 1 winner should be T, got ${re1.winner}`);
+  check(re1.winner === 'T', `round 1 winner should be T, got ${re1.winner}`);
   ok(`round 1: T wins by ${re1.reason}`);
   await waitFor('scores update', () => A.match?.st === 1);
   ok(`score T ${A.match.st} - CT ${A.match.sct}`);
   await syncRoundEnd(B);
+}
 
-  // ── Round 2: A plants, B defuses ──
-  await waitFor('round 2 live', () => A.match?.ph === 'live' && A.match?.rn === 2);
-  const aMoney = A.me.money;
-  const bMoney = B.me.money;
-  ok(`round 2 live (A $${aMoney}, B $${bMoney})`);
-  if (!A.me.bomb) return fail('A (only T) should carry the bomb');
-
-  const SITE = { x: 12 * 32, y: 6 * 32 };
+/** Steers A onto the site holding USE until the plant lands; returns the planted event. */
+async function plant(A, desc) {
   const plantLoop = setInterval(() => A.steerToward(SITE.x, SITE.y, true), 30);
-  const bombPos = await waitFor('planted', () => takeEvent(A, 'planted'), 25000);
+  const planted = await waitFor(desc, () => takeEvent(A, 'planted'), 25000);
   clearInterval(plantLoop);
+  return planted;
+}
+
+/** Round 2: A plants, B defuses. */
+async function defuseRound(A, B) {
+  await waitFor('round 2 live', () => A.match?.ph === 'live' && A.match?.rn === 2);
+  ok(`round 2 live (A $${A.me.money}, B $${B.me.money})`);
+  check(A.me.bomb, 'A (only T) should carry the bomb');
+
+  const bombPos = await plant(A, 'planted');
   A.idle();
   ok('bomb planted');
   await waitFor('phase planted', () => A.match?.ph === 'planted', 5000);
@@ -229,16 +246,16 @@ async function main() {
   B.idle();
   ok('bomb defused');
   const re2 = await syncRoundEnd(B);
-  if (re2.winner !== 'CT' || re2.reason !== 'bomb_defused') return fail(`round 2 expected CT/bomb_defused, got ${re2.winner}/${re2.reason}`);
+  check(re2.winner === 'CT' && re2.reason === 'bomb_defused', `round 2 expected CT/bomb_defused, got ${re2.winner}/${re2.reason}`);
   ok('round 2: CT wins by defuse');
   await syncRoundEnd(A);
+}
 
-  // ── Round 3: A plants, bomb explodes ──
+/** Round 3: A plants, runs, and the bomb explodes. */
+async function explosionRound(A, B) {
   await waitFor('round 3 live', () => A.match?.ph === 'live' && A.match?.rn === 3);
   ok('round 3 live');
-  const plantLoop3 = setInterval(() => A.steerToward(SITE.x, SITE.y, true), 30);
-  await waitFor('planted again', () => takeEvent(A, 'planted'), 25000);
-  clearInterval(plantLoop3);
+  await plant(A, 'planted again');
   // A runs away from the bomb
   const fleeLoop = setInterval(() => A.steerToward(3.5 * 32, 3.5 * 32), 30);
   await waitFor('exploded', () => takeEvent(A, 'exploded'), 15000);
@@ -246,39 +263,44 @@ async function main() {
   A.idle();
   ok('bomb exploded');
   const re3 = await syncRoundEnd(A);
-  if (re3.winner !== 'T' || re3.reason !== 'bomb_exploded') return fail(`round 3 expected T/bomb_exploded, got ${re3.winner}/${re3.reason}`);
+  check(re3.winner === 'T' && re3.reason === 'bomb_exploded', `round 3 expected T/bomb_exploded, got ${re3.winner}/${re3.reason}`);
   ok('round 3: T wins by explosion');
   await waitFor('final score', () => A.match?.st === 2 && A.match?.sct === 1);
   ok(`final score T ${A.match.st} - CT ${A.match.sct}`);
   await syncRoundEnd(B);
+}
 
-  // ── Round 4: grenade economy + throwing (smoke/flash/he/molotov) ──
+/** Round 4 buys: A takes every grenade; B, a CT, must be refused the T-only molotov. */
+async function grenadeBuys(A, B) {
   await waitFor('round 4 live', () => A.match?.ph === 'live' && A.match?.rn === 4);
   ok('round 4 live');
-
-  A.buy('smoke');
-  await waitFor('A holds smoke', () => A.me?.nades?.includes('smoke'));
-  A.buy('flash');
-  await waitFor('A holds flash', () => A.me?.nades?.includes('flash'));
-  A.buy('he');
-  await waitFor('A holds he', () => A.me?.nades?.includes('he'));
-  A.buy('molotov');
-  await waitFor('A holds molotov', () => A.me?.nades?.includes('molotov'));
+  for (const kind of ['smoke', 'flash', 'he', 'molotov']) {
+    A.buy(kind);
+    await waitFor(`A holds ${kind}`, () => A.me?.nades?.includes(kind));
+  }
   ok(`A bought full utility loadout: ${A.me.nades.join(', ')}`);
 
   B.buy('molotov'); // CT must not be able to buy the T-exclusive molotov
   await sleep(250);
-  if (B.me?.nades?.includes('molotov')) return fail('CT should not be able to buy molotov (T-exclusive)');
+  check(!B.me?.nades?.includes('molotov'), 'CT should not be able to buy molotov (T-exclusive)');
   ok('CT correctly rejected molotov purchase (team-restricted)');
+}
 
+/** Throws A's next grenade and checks it is `kind` (grenades leave in buy order). */
+async function throwNext(A, kind, order) {
+  await A.pulseAttack();
+  const thrown = await waitFor(`${kind} thrown`, () => takeEvent(A, 'nade_throw'));
+  check(thrown.kind === kind, `expected ${kind} thrown ${order}, got ${thrown.kind}`);
+}
+
+/** Round 4 throws: each grenade leaves in order and goes off; the slot empties at the end. */
+async function grenadeThrows(A) {
   A.switchSlot(4);
   await waitFor('A on grenade slot', () => A.me?.slot === 4);
   await sleep(300); // the server holds the throw for the 0.25s draw delay
   A.aimAt(A.pos.x + 200, A.pos.y);
 
-  await A.pulseAttack();
-  const t1 = await waitFor('smoke thrown', () => takeEvent(A, 'nade_throw'));
-  if (t1.kind !== 'smoke') return fail(`expected smoke thrown first (FIFO), got ${t1.kind}`);
+  await throwNext(A, 'smoke', 'first (FIFO)');
   await waitFor('smoke_pop', () => takeEvent(A, 'smoke_pop'), 8000);
   await waitFor('smoke zone in snapshot', () => A.zones.some((z) => z[1] === 'smoke'), 3000);
   ok('smoke: thrown, detonated, zone visible');
@@ -286,9 +308,7 @@ async function main() {
   // aim at the nearby west wall so the flash bounces to rest close to A —
   // keeps the self-blind check deterministic regardless of throw distance
   A.aimAt(A.pos.x - 300, A.pos.y);
-  await A.pulseAttack();
-  const t2 = await waitFor('flash thrown', () => takeEvent(A, 'nade_throw'));
-  if (t2.kind !== 'flash') return fail(`expected flash thrown second, got ${t2.kind}`);
+  await throwNext(A, 'flash', 'second');
   await waitFor('flash_pop', () => takeEvent(A, 'flash_pop'), 8000);
   ok('flash: thrown and detonated');
   try {
@@ -298,21 +318,26 @@ async function main() {
     console.log('  (note: self-blind not observed — LOS/distance-dependent, not a hard requirement)');
   }
 
-  await A.pulseAttack();
-  const t3 = await waitFor('he thrown', () => takeEvent(A, 'nade_throw'));
-  if (t3.kind !== 'he') return fail(`expected he thrown third, got ${t3.kind}`);
+  await throwNext(A, 'he', 'third');
   await waitFor('he_pop', () => takeEvent(A, 'he_pop'), 8000);
   ok('HE: thrown and detonated');
 
-  await A.pulseAttack();
-  const t4 = await waitFor('molotov thrown', () => takeEvent(A, 'nade_throw'));
-  if (t4.kind !== 'molotov') return fail(`expected molotov thrown fourth, got ${t4.kind}`);
+  await throwNext(A, 'molotov', 'fourth');
   await waitFor('molotov_ignite', () => takeEvent(A, 'molotov_ignite'), 8000);
   await waitFor('fire zone in snapshot', () => A.zones.some((z) => z[1] === 'fire'), 3000);
   ok('molotov: thrown, ignited, fire zone visible');
-  if (A.me.nades && A.me.nades.length > 0) return fail(`A should have thrown all 4 grenades, still holding: ${A.me.nades}`);
+  check(!A.me.nades?.length, `A should have thrown all 4 grenades, still holding: ${A.me.nades}`);
   ok('inventory empty after throwing all grenades, auto-switched off slot 4');
+}
 
+async function main() {
+  const { A, B } = await setup();
+  await pistolBuy(A);
+  await eliminationRound(A, B);
+  await defuseRound(A, B);
+  await explosionRound(A, B);
+  await grenadeBuys(A, B);
+  await grenadeThrows(A);
   console.log('\nALL INTEGRATION CHECKS PASSED');
   cleanup();
 }
@@ -320,5 +345,5 @@ async function main() {
 try {
   await main();
 } catch (e) {
-  fail(e?.stack ?? e?.message ?? String(e));
+  fail(e instanceof CheckFailed ? e.message : (e?.stack ?? e?.message ?? String(e)));
 }

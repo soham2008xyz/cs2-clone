@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { CH, TILE_SIZE, type CompiledMap } from '@cs2d/shared';
 import { TILE_INDEX } from '../textures.js';
 
-const CHAR_TO_TILE: Record<string, number> = {
+const CHAR_TO_TILE: Partial<Record<string, number>> = {
   [CH.WALL]: TILE_INDEX.WALL,
   [CH.BOX]: TILE_INDEX.BOX,
   [CH.FLOOR]: TILE_INDEX.FLOOR,
@@ -23,7 +23,8 @@ export function renderMap(scene: Phaser.Scene, map: CompiledMap): void {
     data.push(row);
   }
   const tilemap = scene.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
-  const tileset = tilemap.addTilesetImage('tiles', 'tiles', TILE_SIZE, TILE_SIZE, 0, 0)!;
+  const tileset = tilemap.addTilesetImage('tiles', 'tiles', TILE_SIZE, TILE_SIZE, 0, 0);
+  if (!tileset) throw new Error("tileset 'tiles' is not loaded");
   tilemap.createLayer(0, tileset, 0, 0);
 
   for (const site of ['A', 'B'] as const) {

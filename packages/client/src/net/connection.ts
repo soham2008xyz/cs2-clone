@@ -22,38 +22,63 @@ export class ConnectTimeoutError extends Error {
 
 const SERVER_MSG_TYPES: ReadonlySet<string> = new Set(['s', 'welcome', 'roster', 'chat', 'pong']);
 
+/** A message handler; its tuple lists the arguments. */
+// a parameter name in a function type is never 'used': the base rule misreads it
+// eslint-disable-next-line no-unused-vars
+type Handler<A extends unknown[]> = (...args: A) => void;
+/** Default handler: a message nobody listens for is dropped. */
+const ignore = (): void => undefined;
+
+/**
+ * Checks a decoded frame. Returns null for a message type this client does not know
+ * (a newer server's), and throws for anything else that is not a valid message.
+ */
+function readServerMsg(raw: unknown) {
+  if (typeof raw !== 'object' || raw === null) throw new Error('frame is not a message object');
+  const t = (raw as { t?: unknown }).t;
+  if (typeof t !== 'string' || !SERVER_MSG_TYPES.has(t)) return null; // a newer server's message: not ours to read
+  const msg = validateServerMsg(raw);
+  // a bad field would only throw later, in update(), out of reach of the frame's try/catch
+  if (msg === null) throw new Error(`malformed '${t}' message`);
+  return msg;
+}
+
 export class Connection {
-  private ws!: WebSocket;
-  onWelcome: (msg: WelcomeMsg) => void = () => {};
-  onSnapshot: (msg: SnapshotMsg) => void = () => {};
-  onRoster: (msg: RosterMsg) => void = () => {};
-  onChat: (msg: ChatBroadcastMsg) => void = () => {};
-  onPong: (msg: PongMsg) => void = () => {};
-  onClose: (code: number, reason: string) => void = () => {};
+  private ws: WebSocket | null = null;
+  onWelcome: Handler<[WelcomeMsg]> = ignore;
+  onSnapshot: Handler<[SnapshotMsg]> = ignore;
+  onRoster: Handler<[RosterMsg]> = ignore;
+  onChat: Handler<[ChatBroadcastMsg]> = ignore;
+  onPong: Handler<[PongMsg]> = ignore;
+  /** Arguments: close code, close reason. */
+  onClose: Handler<[number, string]> = ignore;
 
   connect(url: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.ws = new WebSocket(url);
+      const ws = new WebSocket(url);
+      this.ws = ws;
       let opened = false;
       // a dead host can leave the socket in CONNECTING for a long time
       const timer = setTimeout(() => {
         this.disconnect();
         reject(new ConnectTimeoutError(url));
       }, timeoutMs);
-      this.ws.onopen = () => {
+      ws.onopen = () => {
         clearTimeout(timer);
         opened = true;
         resolve();
       };
-      this.ws.onerror = () => {
+      ws.onerror = () => {
         clearTimeout(timer);
         if (opened) return; // an open socket's failure arrives as onClose
         // the rejection is the one report of a failed handshake: drop the close that follows
         this.disconnect();
         reject(new Error(`cannot reach ${url}`));
       };
-      this.ws.onclose = (ev) => this.onClose(ev.code, ev.reason);
-      this.ws.onmessage = (ev) => {
+      ws.onclose = (ev) => {
+        this.onClose(ev.code, ev.reason);
+      };
+      ws.onmessage = (ev) => {
         // one bad frame (or a handler choking on a newer server's data) must not
         // take the socket's message loop down with it
         try {
@@ -66,21 +91,16 @@ export class Connection {
   }
 
   private dispatch(raw: unknown): void {
-    if (typeof raw !== 'object' || raw === null) throw new Error('frame is not a message object');
-    const t = (raw as { t?: unknown }).t;
-    if (typeof t !== 'string' || !SERVER_MSG_TYPES.has(t)) return; // a newer server's message: not ours to read
-    const msg = validateServerMsg(raw);
-    // a bad field would only throw later, in update(), out of reach of the frame's try/catch
-    if (msg === null) throw new Error(`malformed '${t}' message`);
-    if (msg.t === 's') this.onSnapshot(msg);
-    else if (msg.t === 'welcome') this.onWelcome(msg);
-    else if (msg.t === 'roster') this.onRoster(msg);
-    else if (msg.t === 'chat') this.onChat(msg);
-    else if (msg.t === 'pong') this.onPong(msg);
+    const msg = readServerMsg(raw);
+    if (msg?.t === 's') this.onSnapshot(msg);
+    else if (msg?.t === 'welcome') this.onWelcome(msg);
+    else if (msg?.t === 'roster') this.onRoster(msg);
+    else if (msg?.t === 'chat') this.onChat(msg);
+    else if (msg?.t === 'pong') this.onPong(msg);
   }
 
   send(msg: ClientMsg): void {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(encode(msg));
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encode(msg));
   }
 
   disconnect(): void {

@@ -59,6 +59,32 @@ export function applyArmor(damage: number, armor: number, armorPen: number): { h
 }
 
 /**
+ * The closest live target the ray from `origin` along `d` strikes before `maxDist`,
+ * skipping the shooter's team unless `friendlyFire`, in front of the wall at `wallDist` and within the weapon's range.
+ */
+function nearestHit(
+  targets: Iterable<CombatTarget>,
+  origin: Vec2,
+  d: Vec2,
+  wallDist: number,
+  weapon: WeaponDef,
+  shooterTeam: TeamId,
+  friendlyFire: boolean,
+): ShotHit | null {
+  let best: ShotHit | null = null;
+  for (const t of targets) {
+    if (!t.alive || (!friendlyFire && t.team === shooterTeam)) continue;
+    // dist 0 = the muzzle is inside the target's circle (players overlap): a point-blank hit
+    const dist = rayCircle(origin, d, t.pos, PLAYER_RADIUS);
+    if (dist === null || dist >= wallDist || dist > weapon.range) continue;
+    if (!best || dist < best.distance) {
+      best = { targetId: t.id, distance: dist, rawDamage: weapon.damage * falloff(weapon, dist) };
+    }
+  }
+  return best;
+}
+
+/**
  * Resolve one hitscan shot: apply spread, trace against walls, hit the
  * nearest enemy circle in front of the wall. Pure — the caller applies damage.
  */
@@ -76,17 +102,7 @@ export function traceShot(
 
   const wallDist = raycastGrid(origin, d, weapon.range, TILE_SIZE, map.isSolid);
 
-  let best: ShotHit | null = null;
-  for (const t of targets) {
-    if (!t.alive) continue;
-    if (!friendlyFire && t.team === shooterTeam) continue;
-    // dist 0 = the muzzle is inside the target's circle (players overlap): a point-blank hit
-    const dist = rayCircle(origin, d, t.pos, PLAYER_RADIUS);
-    if (dist === null || dist >= wallDist || dist > weapon.range) continue;
-    if (!best || dist < best.distance) {
-      best = { targetId: t.id, distance: dist, rawDamage: weapon.damage * falloff(weapon, dist) };
-    }
-  }
+  const best = nearestHit(targets, origin, d, wallDist, weapon, shooterTeam, friendlyFire);
 
   const endDist = best ? best.distance : wallDist;
   return { dir, end: { x: origin.x + d.x * endDist, y: origin.y + d.y * endDist }, hit: best };

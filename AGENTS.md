@@ -1,12 +1,14 @@
 # AGENTS.md
 
 ## Repo layout
+
 - npm workspaces (ESM, `"type": "module"`), Node `>=24.15.0 <25`, pinned by `.nvmrc` (both workflows read it) and enforced by `engine-strict=true` in `.npmrc`.
 - `packages/shared`: pure TypeScript deterministic simulation + wire protocol. Source of truth (no Phaser/Node APIs). Exports from `src/index.ts`.
 - `packages/server`: Node + `ws`. `RoomManager` hosts `Room`s (60Hz tick, 30Hz snapshots). Bots are players with `ws: null` and go through the exact same input path as network clients.
 - `packages/client`: Phaser 3 + Vite (jsdom for tests). Client prediction + reconciliation for local player, snapshot interpolation for others, visibility-polygon fog of war.
 
 ## Commands
+
 - `npm install`
 - Dev: `npm run dev:server` (:8090 ws/http), `npm run dev:client` (:5173). Open the client in browser.
 - Build: `npm run build` runs `npm run typecheck` (all packages), then the `@cs2d/client` build (Vite → `packages/client/dist/`). The server has no build step: it runs its source through `tsx`, which is a runtime dependency.
@@ -22,6 +24,7 @@
 - Typecheck (src + tests, all packages): `npm run typecheck`.
 
 ## Architecture details (high signal)
+
 - All game rules live in `shared/` (movement/collision/weapons+data/grenades/bomb/round/economy/vision/sim). Keep new rules/protocol there, not split across client/server.
 - Network protocol types live under `packages/shared/src/net/` (snapshot + messages). Server broadcasts snapshots at 30Hz; sim ticks at 60Hz.
 - Server pathfinding/bot FSM in `packages/server/src/bots/` (bots use the same input path as humans).
@@ -31,7 +34,7 @@
 ## Build, CI, deploy quirks
 
 - CI (`.github/workflows/test.yml`, Node 24) installs with `npm ci --ignore-scripts`. It skips the esbuild postinstall on purpose.
-- CI then runs `test:coverage`, `typecheck` (all packages, tests included) and `test:integration`.
+- CI then runs `test:coverage`, `typecheck` (all packages, tests included), `lint` and `test:integration`.
 - After that, CI builds the client and runs `test:smoke`.
 - `SONAR_TOKEN` is set only on the token check and scan steps, never job-wide.
 - The Sonar scan runs only if the token is set, so PRs from forks skip it.
@@ -50,11 +53,13 @@
 - Coverage reports consumed by Sonar: `packages/*/coverage/lcov.info`. Sonar excludes `**/test/**`, `scripts/**`, `site/**`, `**/vite.config.ts`, `**/vitest.config.ts`.
 
 ## Cursor Cloud specific instructions
+
 - Cloud Agent `install` / `start` live in `.cursor/` (`install.sh` installs Node 24 into `/usr/local/bin` and runs `npm ci --ignore-scripts`; `start.sh` launches `dev:server` and Vite on `:8090` / `:5173` in tmux). Ensure `PATH` prefers `/usr/local/bin` so Node 24 wins over the image default.
 - Manual GUI testing: open `http://localhost:5173`, enter a name, use **Quick Match vs Bots** or **Create Room**. Server health: `GET http://localhost:8090/rooms`.
 - Integration and smoke scripts spawn their own server on a free port (`PORT=0`, via `scripts/lib/spawn-server.mjs`), so running dev servers do not clash with them.
 
 ## Development gotchas
+
 - Prefer executable sources of truth (package.json scripts, CI, render.yaml) over prose when they conflict. `README.md` is the run reference.
 - Vitest across all packages (`@vitest/coverage-v8`). Client uses `jsdom`. Shared is framework-free.
 - Integration scripts are plain Node (`.mjs`) and spawn local processes; they are part of CI verification.

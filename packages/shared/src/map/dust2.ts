@@ -1,18 +1,8 @@
 import { MapBuilder } from './builder.js';
 import type { MapDef } from './types.js';
 
-/**
- * Simplified de_dust2, 84×60 tiles, north (top) = CT side.
- *
- * Topology preserved from the real map:
- *   T spawn (bottom) → Mid (through Mid Doors), → Lower/Upper Tunnels → B,
- *   → Outside Long → Long Doors → Long A → A Ramp → A Site.
- *   CT spawn (top-center) → CT Mid → Mid / B Doors → B, → CT Ramp/Short → A Site.
- *   Catwalk connects Mid to Short.
- */
-function buildDust2(): MapDef {
-  const b = new MapBuilder(84, 60);
-
+/** North half: B site, B doors, CT mid, CT spawn, A site and short. */
+function carveCtSide(b: MapBuilder): void {
   // ── B site (top-left) ──
   b.carve(4, 6, 16, 14); // site floor x4-19, y6-19
   b.site('B', 6, 9, 9, 7); // plant zone
@@ -41,7 +31,10 @@ function buildDust2(): MapDef {
 
   // CT ramp / A short plaza: CT spawn ↓ and catwalk → into A
   b.carve(54, 13, 4, 6); // x54-57, y13-18
+}
 
+/** Mid, catwalk, long A, outside long, T spawn and tunnels. */
+function carveTSide(b: MapBuilder): void {
   // ── Mid (vertical spine) ──
   b.carve(34, 18, 8, 27); // x34-41, y18-44
   b.box(36, 20, 2, 1); // xbox
@@ -70,7 +63,10 @@ function buildDust2(): MapDef {
   b.carve(8, 20, 4, 4); // B tunnels mouth (up into B)
   b.carve(8, 24, 18, 4); // upper tunnels x8-25, y24-27
   b.carve(18, 28, 4, 17); // lower tunnels x18-21, y28-44
+}
 
+/** Spawn points and buy areas for both teams. */
+function addSpawns(b: MapBuilder): void {
   // Spawn points (5v5 with room for spectator variety)
   for (let i = 0; i < 5; i++) {
     b.spawn('T', 25 + i, 50);
@@ -82,7 +78,10 @@ function buildDust2(): MapDef {
   // Buy areas: each team's spawn plaza
   b.buyzone('T', 20, 46, 16, 9); // within T spawn (x14-45, y45-55)
   b.buyzone('CT', 44, 4, 14, 9); // full CT spawn (x44-57, y4-12)
+}
 
+/** Bot utility anchors and the callout labels. */
+function addUtilityAndCallouts(b: MapBuilder): void {
   // Utility anchors: chokes bots smoke/flash while executing toward a site
   b.utilitySpot('smoke', 'A', 37, 20); // top mid / xbox (cuts CT mid vision)
   b.utilitySpot('smoke', 'A', 73, 34); // long doors
@@ -107,7 +106,23 @@ function buildDust2(): MapDef {
     .callout('Long Doors', 73, 34)
     .callout('Long A', 73, 28)
     .callout('A Ramp', 72, 22);
+}
 
+/**
+ * Simplified de_dust2, 84×60 tiles, north (top) = CT side.
+ *
+ * Topology preserved from the real map:
+ *   T spawn (bottom) → Mid (through Mid Doors), → Lower/Upper Tunnels → B,
+ *   → Outside Long → Long Doors → Long A → A Ramp → A Site.
+ *   CT spawn (top-center) → CT Mid → Mid / B Doors → B, → CT Ramp/Short → A Site.
+ *   Catwalk connects Mid to Short.
+ */
+function buildDust2(): MapDef {
+  const b = new MapBuilder(84, 60);
+  carveCtSide(b);
+  carveTSide(b);
+  addSpawns(b);
+  addUtilityAndCallouts(b);
   return b.build('dust2', 'Dust II');
 }
 

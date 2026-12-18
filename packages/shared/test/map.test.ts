@@ -85,7 +85,7 @@ describe.each([
   it('connects T spawn to CT spawn, both sites and every callout (and utility anchor where required)', () => {
     const tSpawn = map.spawns.T[0];
     const reach = flood(map, tSpawn.x, tSpawn.y);
-    const mustReach: Array<[string, number, number]> = [
+    const mustReach: [string, number, number][] = [
       ['CT spawn', map.spawns.CT[0].x, map.spawns.CT[0].y],
       ['A site', map.siteCenters.A!.x, map.siteCenters.A!.y],
       ['B site', map.siteCenters.B!.x, map.siteCenters.B!.y],

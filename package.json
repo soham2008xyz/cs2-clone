@@ -19,10 +19,16 @@
     "test:integration": "node scripts/integration-round.mjs && node scripts/integration-bots.mjs && node scripts/integration-malformed.mjs",
     "test:smoke": "node scripts/smoke-built-client.mjs",
     "test:site": "node --test site/build.test.mjs",
+    "lint": "eslint .",
     "typecheck": "npm run typecheck -w @cs2d/shared && npm run typecheck -w @cs2d/server && npm run typecheck -w @cs2d/client",
     "start": "npm run start -w @cs2d/server"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@typescript-eslint/eslint-plugin": "^8.76.0",
+    "@typescript-eslint/parser": "^8.76.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-security": "^4.2.1",
     "tsx": "^4.23.15",
     "ws": "^8.23.2"
   }

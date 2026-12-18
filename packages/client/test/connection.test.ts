@@ -127,7 +127,7 @@ describe('Connection.connect', () => {
 });
 
 describe('Connection message routing', () => {
-  const cases: Array<[ServerMsg, keyof Connection]> = [
+  const cases: [ServerMsg, keyof Connection][] = [
     [{ t: 'welcome', id: 1, map: 'dust2', tick: 0 }, 'onWelcome'],
     [{ t: 'roster', players: [] }, 'onRoster'],
     [{ t: 'chat', from: 'a', team: null, text: 'hi' }, 'onChat'],

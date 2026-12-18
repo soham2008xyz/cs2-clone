@@ -46,7 +46,7 @@ export class SnapshotBuffer {
 
     const renderTime = performance.now() - INTERP_DELAY_MS;
     let older = this.frames[0];
-    let newer = this.frames.at(-1)!;
+    let newer = this.frames.at(-1) ?? older;
     for (let i = this.frames.length - 1; i >= 0; i--) {
       if (this.frames[i].time <= renderTime) {
         older = this.frames[i];

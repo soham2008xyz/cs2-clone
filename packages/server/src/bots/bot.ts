@@ -106,7 +106,7 @@ function freshSlot(p: PlayerConn): 1 | 2 | 3 {
 }
 
 /** Solidity widened by active fire patches (goal tile stays reachable). */
-function fireBlocked(map: CompiledMap, zones: Array<{ pos: Vec2; radius: number }>, goal: Vec2): BlockedFn | undefined {
+function fireBlocked(map: CompiledMap, zones: { pos: Vec2; radius: number }[], goal: Vec2): BlockedFn | undefined {
   if (zones.length === 0) return undefined;
   const gtx = Math.floor(goal.x / TILE_SIZE);
   const gty = Math.floor(goal.y / TILE_SIZE);
@@ -334,19 +334,24 @@ export class BotController {
 
 
   private computeGoal(room: Room, p: PlayerConn, tick: number): Vec2 | null {
-    const map = room.map;
-    if (room.phase === 'planted') {
-      // post-plant: CTs converge on the bomb, Ts guard wherever it was planted (not their assigned site)
-      const bombPos = room.bombInfo.pos;
-      if (p.team === 'CT') return bombPos;
-      return this.isHoldingBomb(room, p.pos, bombPos) ? null : bombPos;
-    }
-    if (p.hp < SAVE_HP && !p.hasBomb) return map.spawns[p.team][0]; // save the gun
+    if (room.phase === 'planted') return this.postPlantGoal(room, p);
+    if (p.hp < SAVE_HP && !p.hasBomb) return room.map.spawns[p.team][0]; // save the gun
     if (p.team === 'T' && !p.hasBomb && room.bombInfo.mode === 'dropped') return room.bombInfo.pos; // retrieve it — don't strand the objective
-    if (p.team === 'CT' && room.botIntel && tick - room.botIntel.tick < INTEL_TTL_TICKS) {
-      return siteGoal(map, room.botIntel.site); // rotate on a teammate's sighting
-    }
-    return siteGoal(map, this.assignedSite);
+    return siteGoal(room.map, this.targetSite(room, p, tick));
+  }
+
+  /** Post-plant: CTs converge on the bomb, Ts guard wherever it was planted (not their assigned site). */
+  private postPlantGoal(room: Room, p: PlayerConn) {
+    const bombPos = room.bombInfo.pos;
+    if (p.team === 'CT') return bombPos;
+    return this.isHoldingBomb(room, p.pos, bombPos) ? null : bombPos;
+  }
+
+  /** The assigned site, unless a CT has fresh word from a teammate of enemies at the other one. */
+  private targetSite(room: Room, p: PlayerConn, tick: number): 'A' | 'B' {
+    const intel = room.botIntel;
+    if (p.team === 'CT' && intel && tick - intel.tick < INTEL_TTL_TICKS) return intel.site; // rotate on a teammate's sighting
+    return this.assignedSite;
   }
 
   /** Near the bomb with a clear view of it and out of any fire: stop and hold instead of standing on it. */

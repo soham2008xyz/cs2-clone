@@ -161,7 +161,7 @@ describe('vision', () => {
 
   it('visibilityPolygon reuses the out array and points', () => {
     const origin = at(2, 6);
-    const out: Array<{ x: number; y: number }> = [];
+    const out: { x: number; y: number }[] = [];
     const a = visibilityPolygon(origin, map, [], undefined, out);
     expect(a).toBe(out);
     const firstPt = out[0];

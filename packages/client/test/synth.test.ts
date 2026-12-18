@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Node = { connect: ReturnType<typeof vi.fn>; [k: string]: unknown };
+interface Node { connect: ReturnType<typeof vi.fn>; [k: string]: unknown }
 
-const created: { gains: Node[]; oscs: Node[]; sources: Node[]; filters: Node[]; panners: Array<{ pan: number }> } = { gains: [], oscs: [], sources: [], filters: [], panners: [] };
+const created: { gains: Node[]; oscs: Node[]; sources: Node[]; filters: Node[]; panners: { pan: number }[] } = { gains: [], oscs: [], sources: [], filters: [], panners: [] };
 let state: 'running' | 'suspended' = 'running';
 let resume: ReturnType<typeof vi.fn>;
 let ctxCount = 0;

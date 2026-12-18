@@ -20,6 +20,7 @@ npm run test:coverage     # same, with lcov for Sonar
 npm run test:integration  # scripts/integration-{round,bots,malformed}.mjs (spawn a real server on a free port)
 npm run test:smoke        # after a build: the server serves index.html and its bundle
 npm run typecheck             # tsc --noEmit over src + test in all three packages
+npm run lint                  # ESLint (eslint.config.mjs), the rules Codacy runs
 npm run build:site            # static landing page (site/) → site/dist
 npm run test:site             # node:test for the landing page build
 ```
@@ -33,9 +34,10 @@ npm test -w @cs2d/shared -- -t "name substring"
 npm run test:watch -w @cs2d/shared    # watch mode (shared only)
 ```
 
-There is no linter or formatter script. Only `.editorconfig` applies.
+`npm run lint` runs ESLint with `eslint.config.mjs`, the same rules Codacy runs on each PR. There is no format script; `.editorconfig` covers formatting. TypeScript stays on ~6.0 because typescript-eslint 8 supports only versions below 6.1 (Dependabot ignores newer ones).
 
 Other scripts:
+
 - `scripts/headless-client.mjs [name] [sec] [roomCode]` joins a room as a scripted player. It helps test netcode with a second player.
 - The Kenney sprites in `packages/client/public/assets/` are committed, not downloaded. `LICENSE.txt` there credits each one (CC0). `client/test/assets.test.ts` fails if a sprite is missing from it. The game falls back to procedural textures without them.
 - `site/` is the static landing page, deployed to GitHub Pages by `.github/workflows/pages.yml`. It is not part of the game client and has no npm dependencies.

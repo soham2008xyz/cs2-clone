@@ -57,17 +57,17 @@ export interface CompiledMap {
   widthPx: number;
   heightPx: number;
   solid: Uint8Array; // 1 = blocks movement + vision
-  isSolid(tx: number, ty: number): boolean;
-  isSolidAt(x: number, y: number): boolean; // px coords
-  charAt(tx: number, ty: number): string;
+  isSolid: (tx: number, ty: number) => boolean;
+  isSolidAt: (x: number, y: number) => boolean; // px coords
+  charAt: (tx: number, ty: number) => string;
   /** world-px spawn positions per team, in authoring order */
   spawns: Record<TeamId, Vec2[]>;
   /** which bombsite (if any) covers a px position */
-  siteAt(x: number, y: number): 'A' | 'B' | null;
+  siteAt: (x: number, y: number) => 'A' | 'B' | null;
   /** null for a bombsite the map doesn't have (e.g. a single-site map) */
   siteCenters: Record<'A' | 'B', Vec2 | null>;
   /** which team may buy at a px position (null = nobody; see MapDef.buyzones) */
-  buyzoneAt(x: number, y: number): TeamId | null;
+  buyzoneAt: (x: number, y: number) => TeamId | null;
   /** utility anchors in world px (compiled from MapDef.utilitySpots) */
-  utilitySpots: Array<{ kind: 'smoke' | 'flash'; site: 'A' | 'B'; pos: Vec2 }>;
+  utilitySpots: { kind: 'smoke' | 'flash'; site: 'A' | 'B'; pos: Vec2 }[];
 }
