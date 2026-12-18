@@ -1,4 +1,4 @@
-import { MAX_PLAYERS_PER_ROOM } from '@cs2d/shared';
+import { MAX_PLAYERS_PER_ROOM, mapDisplayName } from '@cs2d/shared';
 import { CreateRoomError, createRoom, listRooms, type RoomListing } from './net/api.js';
 import { session } from './session.js';
 import { unlockAudio } from './audio/synth.js';
@@ -15,7 +15,7 @@ function playerName(): string {
   return raw || `Player${Math.floor(Math.random() * 1000)}`; // NOSONAR - non-cryptographic: cosmetic default guest name
 }
 
-function showError(msg: string): void {
+function setErrorText(msg: string): void {
   el('menu-error').textContent = msg;
 }
 
@@ -30,33 +30,93 @@ function createFailureMessage(err: unknown, fallback: string): string {
 
 const ACTION_BUTTON_IDS = ['menu-quickplay', 'menu-create', 'menu-join'];
 
-// eslint-disable-next-line no-unused-vars -- `code` and `map` name the callback's parameters in its type; core no-unused-vars misreads them
-function renderRooms(rooms: RoomListing[], onJoin: (code: string, map: string) => void, busy: boolean): void {
+/** Text for a room row's label; also the part of the row a refresh may change. */
+function roomLabel(r: RoomListing): string {
+  return `${r.code}  ·  ${r.map}  ·  ${r.players}/${MAX_PLAYERS_PER_ROOM}  ·  ${r.phase}`;
+}
+
+/** One room's row in the list, with the parts a refresh updates. */
+interface RoomRow {
+  row: HTMLDivElement;
+  label: HTMLSpanElement;
+  btn: HTMLButtonElement;
+}
+
+function createRoomRow(): RoomRow {
+  const row = document.createElement('div');
+  row.className = 'room-row';
+  const label = document.createElement('span');
+  const btn = document.createElement('button');
+  row.append(label, btn);
+  return { row, label, btn };
+}
+
+/**
+ * Brings the room list in line with `rooms`, reusing each room's row from `rowsByCode` so a refresh
+ * does not steal focus from a Join button or drop a click that spans it (#147).
+ */
+function renderRooms(
+  rooms: RoomListing[],
+  rowsByCode: Map<string, RoomRow>,
+  // eslint-disable-next-line no-unused-vars -- `code` and `map` name the callback's parameters in its type; core no-unused-vars misreads them
+  onJoin: (code: string, map: string) => void,
+  busy: boolean,
+): void {
   const container = el('menu-rooms');
-  container.replaceChildren();
   if (rooms.length === 0) {
-    const empty = document.createElement('div');
-    empty.id = 'menu-rooms-empty';
-    empty.textContent = 'No open rooms — create one!';
-    container.appendChild(empty);
+    rowsByCode.clear();
+    if (!document.getElementById('menu-rooms-empty')) {
+      const empty = document.createElement('div');
+      empty.id = 'menu-rooms-empty';
+      empty.textContent = 'No open rooms — create one!';
+      container.replaceChildren(empty);
+    }
     return;
   }
-  for (const r of rooms) {
-    const row = document.createElement('div');
-    row.className = 'room-row';
-    const label = document.createElement('span');
-    label.textContent = `${r.code}  ·  ${r.map}  ·  ${r.players}/${MAX_PLAYERS_PER_ROOM}  ·  ${r.phase}`;
-    const btn = document.createElement('button');
+  const listed = new Set(rooms.map((r) => r.code));
+  for (const code of rowsByCode.keys()) if (!listed.has(code)) rowsByCode.delete(code);
+  const rows = rooms.map((r) => {
+    let parts = rowsByCode.get(r.code);
+    if (!parts) {
+      parts = createRoomRow();
+      rowsByCode.set(r.code, parts);
+    }
+    const { row, label, btn } = parts;
+    const text = roomLabel(r);
+    if (label.textContent !== text) label.textContent = text;
     const full = r.full ?? r.players >= MAX_PLAYERS_PER_ROOM;
-    btn.textContent = full ? 'Full' : 'Join';
+    const btnText = full ? 'Full' : 'Join';
+    if (btn.textContent !== btnText) btn.textContent = btnText;
     btn.dataset.full = full ? '1' : '';
     btn.disabled = full || busy;
     btn.onclick = () => onJoin(r.code, r.map);
-    row.appendChild(label);
-    row.appendChild(btn);
-    container.appendChild(row);
-  }
+    return row;
+  });
+  // only touch the DOM when the order or membership changed: moving a focused node blurs it
+  const inPlace = container.childElementCount === rows.length && rows.every((row, i) => container.children.item(i) === row);
+  if (!inPlace) container.replaceChildren(...rows);
 }
+
+/** Fills the create-room map picker from the server's list; dev builds also offer the test arena. */
+function renderMaps(maps: string[] | undefined): void {
+  if (!maps?.length) return; // older server: keep the built-in options
+  const offered = maps.filter((m) => m !== 'testarena' || import.meta.env.DEV);
+  const select = el<HTMLSelectElement>('menu-map');
+  const current = [...select.options].map((o) => o.value);
+  if (current.join('\n') === offered.join('\n')) return;
+  const chosen = select.value;
+  select.replaceChildren(
+    ...offered.map((m) => {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = mapDisplayName(m);
+      return opt;
+    }),
+  );
+  if (offered.includes(chosen)) select.value = chosen;
+}
+
+let removeVisibilityListener: (() => void) | null = null;
 
 let resume: ((error?: string) => void) | null = null;
 
@@ -68,7 +128,16 @@ export function resumeMenu(error = ''): void {
 /** Wires the DOM menu overlay; calls onStart() once a room is chosen and session is populated. */
 export function initMenu(onStart: () => void): void {
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
+  let polling = false; // the menu is showing (not in a match); polling also needs a visible tab
+  let pollErrorShown = false; // the error line holds the poll's own message, which a good poll clears
+
+  /** Any message other than the poll's own stays until the player acts or the menu resumes. */
+  const showError = (msg: string) => {
+    pollErrorShown = false;
+    setErrorText(msg);
+  };
   let knownRooms: RoomListing[] = []; // last listing, for map lookup on join-by-code
+  const rowsByCode = new Map<string, RoomRow>(); // rendered rows, reused across polls (#147)
   // true from the first click on a create/join action until the error path or the return to the menu,
   // so a double click cannot create two rooms or start two games (#133)
   let busy = false;
@@ -81,11 +150,39 @@ export function initMenu(onStart: () => void): void {
 
   const refreshRooms = () => {
     listRooms()
-      .then(({ rooms }) => {
+      .then(({ maps, rooms }) => {
+        if (pollErrorShown) showError('');
         knownRooms = rooms;
-        renderRooms(rooms, join, busy);
+        renderRooms(rooms, rowsByCode, join, busy);
+        renderMaps(maps);
       })
-      .catch(() => showError('cannot reach server — start it with: npm run dev:server'));
+      .catch(() => {
+        setErrorText('cannot reach server — start it with: npm run dev:server');
+        pollErrorShown = true;
+      });
+  };
+
+  const stopPolling = () => {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = null;
+  };
+
+  /** Polls once now and every few seconds, but only while the menu shows in a visible tab (#147). */
+  const startPolling = () => {
+    stopPolling();
+    if (!polling || document.hidden) return;
+    refreshRooms();
+    refreshTimer = setInterval(refreshRooms, ROOM_LIST_REFRESH_MS);
+  };
+
+  removeVisibilityListener?.();
+  const onVisibility = () => {
+    if (document.hidden) stopPolling();
+    else startPolling();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  removeVisibilityListener = () => {
+    document.removeEventListener('visibilitychange', onVisibility);
   };
 
   const enterRoom = (method: MatchStartMethod, code: string, map: string, botsRequested?: typeof session.botsRequested) => {
@@ -94,16 +191,16 @@ export function initMenu(onStart: () => void): void {
     session.map = map;
     session.botsRequested = botsRequested;
     session.entry = method;
-    if (refreshTimer) clearInterval(refreshTimer);
+    polling = false;
+    stopPolling();
     onStart();
   };
 
   resume = (error = '') => {
     setBusy(false);
     showError(error);
-    if (refreshTimer) clearInterval(refreshTimer);
-    refreshRooms();
-    refreshTimer = setInterval(refreshRooms, ROOM_LIST_REFRESH_MS);
+    polling = true;
+    startPolling();
   };
 
   const join = (code: string, map?: string, method: MatchStartMethod = 'join_list') => {

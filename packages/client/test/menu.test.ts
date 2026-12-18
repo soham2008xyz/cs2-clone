@@ -339,3 +339,158 @@ describe('menu audio unlock', () => {
     expect(unlockAudio).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('menu polling (#147)', () => {
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+  const errorText = () => document.getElementById('menu-error')!.textContent;
+  const setHidden = (hidden: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const room = (code: string, players = 1) => ({ code, map: 'dust2', players, phase: 'live', full: false });
+
+  afterEach(() => {
+    setHidden(false);
+    vi.unstubAllEnvs();
+  });
+
+  it('clears the poll error once the server answers again', async () => {
+    listRooms.mockRejectedValueOnce(new Error('down'));
+    initMenu(() => {});
+    await flush();
+    expect(errorText()).toMatch(/cannot reach server/);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(errorText()).toBe('');
+  });
+
+  it('keeps a message from resumeMenu when the next poll succeeds', async () => {
+    initMenu(() => {});
+    resumeMenu('room not found');
+    await flush();
+    expect(errorText()).toBe('room not found');
+  });
+
+  it('keeps a create error shown after the poll error when the server comes back', async () => {
+    listRooms.mockRejectedValueOnce(new Error('down'));
+    createRoom.mockRejectedValue(new CreateRoomError(503));
+    initMenu(() => {});
+    await flush();
+    document.getElementById('menu-create')!.click();
+    await flush();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(errorText()).toContain('server is full');
+  });
+
+  it('does not replace row elements when the listing is unchanged', async () => {
+    listRooms.mockResolvedValue({ rooms: [room('AAAA'), room('BBBB')] });
+    initMenu(() => {});
+    await flush();
+    const before = [...document.querySelectorAll('#menu-rooms .room-row')];
+    const focused = document.querySelector<HTMLButtonElement>('#menu-rooms button')!;
+    focused.focus();
+    await vi.advanceTimersByTimeAsync(3000);
+    const after = [...document.querySelectorAll('#menu-rooms .room-row')];
+    expect(after).toHaveLength(2);
+    after.forEach((row, i) => expect(row).toBe(before[i]));
+    expect(document.activeElement).toBe(focused);
+  });
+
+  it('updates rows in place, keyed by room code', async () => {
+    listRooms.mockResolvedValue({ rooms: [room('AAAA'), room('BBBB')] });
+    initMenu(() => {});
+    await flush();
+    const rowB = document.querySelectorAll('#menu-rooms .room-row')[1];
+    listRooms.mockResolvedValue({ rooms: [room('BBBB', 4), room('CCCC')] });
+    await vi.advanceTimersByTimeAsync(3000);
+    const rows = [...document.querySelectorAll('#menu-rooms .room-row')];
+    expect(rows.map((r) => r.textContent?.slice(0, 4))).toEqual(['BBBB', 'CCCC']);
+    expect(rows[0]).toBe(rowB);
+    expect(rows[0].textContent).toContain('4/10');
+  });
+
+  it('shows the empty message and then rows again', async () => {
+    initMenu(() => {});
+    await flush();
+    expect(document.getElementById('menu-rooms-empty')).not.toBeNull();
+    listRooms.mockResolvedValue({ rooms: [room('AAAA')] });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(document.getElementById('menu-rooms-empty')).toBeNull();
+    expect(document.querySelectorAll('#menu-rooms .room-row')).toHaveLength(1);
+  });
+
+  it('does not fetch while the tab is hidden, and polls at once when it is shown', async () => {
+    initMenu(() => {});
+    await flush();
+    setHidden(true);
+    listRooms.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(listRooms).not.toHaveBeenCalled();
+    setHidden(false);
+    expect(listRooms).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(listRooms).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not start polling when shown during a match', async () => {
+    initMenu(() => {});
+    (document.getElementById('menu-join-code') as HTMLInputElement).value = 'ABCD';
+    document.getElementById('menu-join')!.click();
+    listRooms.mockClear();
+    setHidden(true);
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(listRooms).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch when the menu resumes in a hidden tab', async () => {
+    initMenu(() => {});
+    setHidden(true);
+    listRooms.mockClear();
+    resumeMenu();
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(listRooms).not.toHaveBeenCalled();
+  });
+
+  describe('map list', () => {
+    beforeEach(() => {
+      document.getElementById('menu-map')!.outerHTML = '<select id="menu-map"><option value="dust2">Dust II</option></select>';
+    });
+    const options = () => [...document.querySelectorAll<HTMLOptionElement>('#menu-map option')].map((o) => [o.value, o.textContent]);
+
+    it('fills the map select from the server, with display names', async () => {
+      listRooms.mockResolvedValue({ maps: ['dust2', 'mirage', 'inferno', 'testarena'], rooms: [] });
+      initMenu(() => {});
+      await flush();
+      expect(options()).toEqual([
+        ['dust2', 'Dust II'],
+        ['mirage', 'Mirage'],
+        ['inferno', 'Inferno'],
+        ['testarena', 'Test Arena'],
+      ]);
+    });
+
+    it('hides testarena outside dev builds', async () => {
+      vi.stubEnv('DEV', false);
+      listRooms.mockResolvedValue({ maps: ['dust2', 'testarena'], rooms: [] });
+      initMenu(() => {});
+      await flush();
+      expect(options().map(([v]) => v)).toEqual(['dust2']);
+    });
+
+    it('keeps the chosen map across polls', async () => {
+      listRooms.mockResolvedValue({ maps: ['dust2', 'mirage'], rooms: [] });
+      initMenu(() => {});
+      await flush();
+      const select = document.getElementById('menu-map') as HTMLSelectElement;
+      select.value = 'mirage';
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(select.value).toBe('mirage');
+    });
+
+    it('keeps the built-in options when the server sends no maps', async () => {
+      initMenu(() => {});
+      await flush();
+      expect(options()).toEqual([['dust2', 'Dust II']]);
+    });
+  });
+});

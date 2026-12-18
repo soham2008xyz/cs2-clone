@@ -43,6 +43,14 @@ const SESSION_END_DELAY_MS = 3000;
 const BUY_CONFIRM_MS = 1000;
 /** Volume change per press of - or =. */
 const VOLUME_STEP = 0.1;
+const MATCH_END_DELAY_MS = 8000;
+/** Most tracers kept at once; drawTracers prunes the rest, but only while the scene updates. */
+export const MAX_TRACERS = 200;
+
+/** A hidden tab pauses Phaser, so effects made there would only pile up until it returns. */
+function tabHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden;
+}
 /** Close code the browser reports when a socket drops without a close frame. */
 const ABNORMAL_CLOSE = 1006;
 
@@ -96,6 +104,8 @@ export class GameScene extends Phaser.Scene {
   private tracerGfx!: Phaser.GameObjects.Graphics;
   private shotFxMask!: Phaser.Display.Masks.GeometryMask;
   private tracers: Tracer[] = [];
+  /** Wall-clock timer, not the scene clock: it must fire in a hidden tab too. */
+  private sessionEndTimer: ReturnType<typeof setTimeout> | null = null;
   private keys!: Record<'W' | 'A' | 'S' | 'D' | 'SHIFT' | 'R' | 'E' | 'G' | 'ONE' | 'TWO' | 'THREE' | 'FOUR', Phaser.Input.Keyboard.Key>;
   private pendingSlot: number | undefined;
   private accumulator = 0;
@@ -117,7 +127,8 @@ export class GameScene extends Phaser.Scene {
   private paused = false;
   /** Retries used since the last welcome; see net/reconnect.ts. */
   private reconnectAttempt = 0;
-  private reconnectTimer?: Phaser.Time.TimerEvent;
+  /** Wall-clock timer, like sessionEndTimer, so a hidden tab still retries. */
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private buyOpen = false;
   /** Set when the buy menu closes under a held click, so that click never turns into a shot. */
   private attackLatched = false;
@@ -202,7 +213,8 @@ export class GameScene extends Phaser.Scene {
       this.game.events.off('chat:toggle', this.onChatToggle, this);
       this.game.events.off('buy:toggle', this.onBuyToggle, this);
       this.pingTimer?.destroy();
-      this.reconnectTimer?.remove(false);
+      this.clearReconnectTimer();
+      this.clearSessionEndTimer();
       teardownPause();
       const w = window as unknown as { __scene?: GameScene };
       if (w.__scene === this) delete w.__scene;
@@ -349,22 +361,29 @@ export class GameScene extends Phaser.Scene {
       this.endSession(closeMessage(code, reason));
       return;
     }
-    this.reconnectTimer?.remove(false); // never two retries in flight
+    this.clearReconnectTimer(); // never two retries in flight
     this.reconnectAttempt++;
     // the server hands out a fresh player on rejoin: start prediction over
     this.predictor = new Predictor(this.map);
     this.spawned = false;
     this.statusText.setText(`Reconnecting… (${this.reconnectAttempt}/${MAX_RECONNECT_ATTEMPTS})`).setVisible(true);
-    this.reconnectTimer = this.time.delayedCall(delay, () => {
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
       this.openConnection(false);
-    });
+    }, delay);
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
   }
 
   /** Esc → Leave match: close the socket on purpose and go straight back to the menu. */
   private leaveMatch(): void {
     if (this.ending) return;
     this.ending = true;
-    this.reconnectTimer?.remove(false);
+    this.clearReconnectTimer();
+    this.clearSessionEndTimer();
     this.pingTimer?.destroy();
     teardownPause();
     this.conn.disconnect();
@@ -385,7 +404,20 @@ export class GameScene extends Phaser.Scene {
     teardownPause();
     this.statusText.setText(message).setVisible(true);
     this.pingTimer?.destroy();
-    this.time.delayedCall(SESSION_END_DELAY_MS, () => this.game.events.emit('session:end', message));
+    this.scheduleSessionEnd(SESSION_END_DELAY_MS, () => this.game.events.emit('session:end', message));
+  }
+
+  private scheduleSessionEnd(delay: number, done: () => void): void {
+    this.clearSessionEndTimer();
+    this.sessionEndTimer = setTimeout(() => {
+      this.sessionEndTimer = null;
+      done();
+    }, delay);
+  }
+
+  private clearSessionEndTimer(): void {
+    if (this.sessionEndTimer !== null) clearTimeout(this.sessionEndTimer);
+    this.sessionEndTimer = null;
   }
 
   private onChatSend(text: string): void {
@@ -422,11 +454,7 @@ export class GameScene extends Phaser.Scene {
         sfx('hurt');
         break;
       case 'exploded': {
-        // screen shake + flash at the bomb site
-        this.cameras.main.shake(400, 0.01);
-        const boom = this.add.circle(ev.x, ev.y, 40, 0xffcc66, 0.9).setDepth(30);
-        this.tweens.add({ targets: boom, radius: 320, alpha: 0, duration: 550, onComplete: () => boom.destroy() });
-        this.explosionGlow(ev.x, ev.y, 680);
+        if (!tabHidden()) this.onBombFx(ev.x, ev.y);
         this.game.events.emit('hud:banner', { text: 'THE BOMB HAS EXPLODED', color: '#ffb066', ttl: 3500 });
         sfx('c4_explosion'); // heard map-wide
         break;
@@ -459,7 +487,7 @@ export class GameScene extends Phaser.Scene {
         this.game.events.emit('hud:banner', { text: label, color: '#ffe680', ttl: 8000 });
         this.game.events.emit('hud:matchend', { winner: ev.winner, roster: [...this.roster.values()] });
         trackMatchEnd(ev.winner === this.myTeam ? 'win' : 'loss', session.map);
-        this.time.delayedCall(8000, () => {
+        this.scheduleSessionEnd(MATCH_END_DELAY_MS, () => {
           this.conn.disconnect();
           this.game.events.emit('session:end');
         });
@@ -469,8 +497,10 @@ export class GameScene extends Phaser.Scene {
         this.onHePop(ev.x, ev.y);
         break;
       case 'flash_pop': {
-        const pop = this.add.circle(ev.x, ev.y, 10, 0xffffff, 0.95).setDepth(30);
-        this.tweens.add({ targets: pop, radius: 40, alpha: 0, duration: 250, onComplete: () => pop.destroy() });
+        if (!tabHidden()) {
+          const pop = this.add.circle(ev.x, ev.y, 10, 0xffffff, 0.95).setDepth(30);
+          this.tweens.add({ targets: pop, radius: 40, alpha: 0, duration: 250, onComplete: () => pop.destroy() });
+        }
         sfx('flash_pop', { x: ev.x, y: ev.y }, this.listener);
         break;
       }
@@ -484,9 +514,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onShot(ev: Extract<GameEvent, { e: 'shot' }>): void {
-    this.tracers.push({ x: ev.x, y: ev.y, tx: ev.tx, ty: ev.ty, until: this.time.now + 70 });
     const cls = getWeapon(ev.w).cls;
     sfx(`shot_${cls}`, { x: ev.x, y: ev.y }, this.listener);
+    if (tabHidden()) return;
+    this.tracers.push({ x: ev.x, y: ev.y, tx: ev.tx, ty: ev.ty, until: this.time.now + 70 });
+    if (this.tracers.length > MAX_TRACERS) this.tracers.splice(0, this.tracers.length - MAX_TRACERS);
     if (cls === 'knife' || !this.textures.exists('muzzle')) return;
     const ang = Math.atan2(ev.ty - ev.y, ev.tx - ev.x);
     const m = this.add
@@ -511,12 +543,21 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /** Screen shake + flash at the bomb site. */
+  private onBombFx(x: number, y: number): void {
+    this.cameras.main.shake(400, 0.01);
+    const boom = this.add.circle(x, y, 40, 0xffcc66, 0.9).setDepth(30);
+    this.tweens.add({ targets: boom, radius: 320, alpha: 0, duration: 550, onComplete: () => boom.destroy() });
+    this.explosionGlow(x, y, 680);
+  }
+
   private onHePop(x: number, y: number): void {
+    sfx('he_boom', { x, y }, this.listener);
+    if (tabHidden()) return;
     const boom = this.add.circle(x, y, 20, 0xffcc66, 0.85).setDepth(30);
     this.tweens.add({ targets: boom, radius: 130, alpha: 0, duration: 350, onComplete: () => boom.destroy() });
     if (Math.hypot(x - this.predictor.pos.x, y - this.predictor.pos.y) < 250) this.cameras.main.shake(180, 0.006);
     this.explosionGlow(x, y, 260);
-    sfx('he_boom', { x, y }, this.listener);
   }
 
   private onBuy(item: string): void {
@@ -757,7 +798,9 @@ export class GameScene extends Phaser.Scene {
     }
     const [bx, by, planted] = this.match.bomb;
     this.bombSprite.setVisible(true).setPosition(bx, by);
-    if (planted !== 1) {
+    // only a ticking bomb blinks and beeps: after a T elimination win the bomb stays planted
+    // through round_end, and `end` is then the round-end countdown, not the fuse
+    if (planted !== 1 || this.match.ph !== 'planted') {
       this.bombSprite.clearTint();
       return;
     }

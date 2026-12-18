@@ -177,3 +177,14 @@ npm run test:site                     # landing page build
   the same grid automatically.
 - **New weapons/grenades**: add an entry to `weapons.data.ts` /
   `grenades.data.ts` — price, damage, and stats are data, not code.
+
+## Credits
+
+- Player and effect sprites in `packages/client/public/assets/` come from
+  Kenney's [Top-down Shooter](https://kenney.nl/assets/top-down-shooter) and
+  [Particle Pack](https://kenney.nl/assets/particle-pack), released under
+  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The MIT
+  licence does not cover them. `LICENSE.txt` in that folder lists each file.
+- The agent skills in `.agents/skills/` come from
+  [render-oss/skills](https://github.com/render-oss/skills) (MIT, by Render).
+  `skills-lock.json` pins their sources.

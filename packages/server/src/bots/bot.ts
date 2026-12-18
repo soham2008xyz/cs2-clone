@@ -231,8 +231,7 @@ export class BotController {
   private roam(room: Room, p: PlayerConn, tick: number, blind: boolean): TickDecision {
     this.targetId = null;
     const toss = blind ? null : this.utilityThrow(room, p, tick);
-    // slot switch and throw resolve in the same input
-    if (toss !== null) return { buttons: BTN.ATTACK, aim: toss, switchSlot: 4 };
+    if (toss !== null) return this.tossDecision(room, p, toss, tick);
 
     const switchSlot = gunSlotIfHoldingNade(p); // back to a gun after throwing
     if (this.unstick && tick < this.unstickUntil && dist(p.pos, this.unstick) > 1) {
@@ -280,11 +279,21 @@ export class BotController {
       const d = dist(p.pos, spot.pos);
       if (d < THROW_BAND_MIN || d > THROW_BAND_MAX) continue;
       if (!hasLineOfSight(p.pos, spot.pos, room.map, [], THROW_BAND_MAX + 100)) continue;
-      this.throwsThisRound++;
-      this.lastThrowTick = tick;
       return Math.atan2(spot.pos.y - p.pos.y, spot.pos.x - p.pos.x);
     }
     return null;
+  }
+
+  /**
+   * Draw the grenade first, hold it while the room's draw delay runs, then
+   * throw: the room ignores ATTACK until p.nextShotTick.
+   */
+  private tossDecision(room: Room, p: PlayerConn, aim: number, tick: number): TickDecision {
+    if (p.activeSlot !== 4) return { buttons: 0, aim, switchSlot: 4 };
+    if (room.tick < p.nextShotTick) return { buttons: 0, aim };
+    this.throwsThisRound++;
+    this.lastThrowTick = tick;
+    return { buttons: BTN.ATTACK, aim };
   }
 
   private computeGoal(room: Room, p: PlayerConn, tick: number): Vec2 | null {

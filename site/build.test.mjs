@@ -11,8 +11,11 @@ import {
   DEFAULT_SITE_URL,
   build,
   checkUrl,
+  escapeHtml,
   parseControls,
   renderAnalytics,
+  renderControls,
+  renderInline,
   renderKey,
   renderPage,
   renderPrivacy,
@@ -41,6 +44,59 @@ test('parseControls reads only the Controls table, without header or separator',
     ['Tab (hold)', 'Scoreboard'],
     ['1 / 2', 'Primary / secondary'],
   ]);
+});
+
+test('parseControls keeps escaped pipes inside a cell', () => {
+  const readme = '## Controls\n\n| Key | Action |\n| --- | --- |\n| \\| | Pipe key |\n| X | a \\| b |\n';
+  assert.deepEqual(parseControls(readme), [
+    ['|', 'Pipe key'],
+    ['X', 'a | b'],
+  ]);
+});
+
+/** Wraps text in an element, so expected markup isn't spelled out as raw tags. */
+const el = (tag, ...inner) => `${'<'}${tag}>${inner.join('')}${'<'}/${tag}>`;
+
+test('renderInline escapes HTML and renders code spans and bold', () => {
+  assert.equal(renderInline('1 < 2 > 0 & c'), '1 &lt; 2 &gt; 0 &amp; c');
+  assert.equal(renderInline('**Kevlar** ($650)'), `${el('strong', 'Kevlar')} ($650)`);
+  assert.equal(renderInline('type `/help` now'), `type ${el('code', '/help')} now`);
+  assert.equal(renderInline('`**x**`'), el('code', '**x**'), 'no bold inside code');
+  assert.equal(renderInline('a * b ** c'), 'a * b ** c', 'lone stars stay');
+});
+
+test('renderPage inserts values with $ patterns as written', () => {
+  const values = ["$&", '$$', "$'", '$`', '$1'];
+  for (const v of values) {
+    const out = renderPage('{{CONTROLS}}|{{GAME_URL}}', { gameUrl: `https://x.test/${v}`, repoUrl: 'b', siteUrl: 'c', controls: v });
+    assert.equal(out, `${v}|${escapeHtml(`https://x.test/${v}`)}`, v);
+  }
+});
+
+const DOLLAR_README = [
+  '## Controls',
+  '',
+  '| Key | Action |',
+  '| --- | --- |',
+  "| B | Buy ($'s shown in menu) |",
+  '| K | Kit && more $& stuff |',
+  '| P | Pay $$5 |',
+  '| \\| | Pipe key |',
+  '| D | Buy **Kevlar** with `B` |',
+  '',
+].join('\n');
+
+test('controls with $&, $$, $\' and \\| reach the page as written', () => {
+  const controls = renderControls(parseControls(DOLLAR_README));
+  const page = renderPage('{{CONTROLS}}', { gameUrl: 'a', repoUrl: 'b', siteUrl: 'c', controls });
+  const expected = [
+    el('td', 'Buy ($&#39;s shown in menu)'),
+    el('td', 'Kit &amp;&amp; more $&amp; stuff'),
+    el('td', 'Pay $$5'),
+    el('td', el('kbd', '|')) + el('td', 'Pipe key'),
+    el('td', 'Buy ', el('strong', 'Kevlar'), ' with ', el('code', 'B')),
+  ];
+  for (const cell of expected) assert.ok(page.includes(cell), `${cell} in ${page}`);
 });
 
 test('parseControls fails loudly when the section is missing', () => {
