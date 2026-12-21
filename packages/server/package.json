@@ -13,7 +13,7 @@
   "dependencies": {
     "@cs2d/shared": "*",
     "tsx": "^4.23.16",
-    "ws": "^8.23.2"
+    "ws": "^8.23.3"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
