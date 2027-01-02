@@ -180,7 +180,7 @@ jobs:
           SHA512: ee76fd2bff8cea8c1e2230390c99532fcf04e5dfae750b1bfb58699539cbc2d8e319d27dce230a72addb1277302957e026a9de9f2666027609560b96fea7cca7
         run: |
           url="https://github.com/codacy/codacy-coverage-reporter/releases/download/$VERSION/codacy-coverage-reporter-linux"
-          if curl -fsSL --retry 3 --max-time 60 -o codacy-reporter "$url" && echo "$SHA512  codacy-reporter" | sha512sum -c -; then
+          if curl --proto '=https' -fsSL --retry 3 --max-time 60 -o codacy-reporter "$url" && echo "$SHA512  codacy-reporter" | sha512sum -c -; then
             chmod +x codacy-reporter
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
