@@ -145,3 +145,54 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  # Sends coverage to Codacy. Render waits on this check, so a Codacy or download failure
+  # only leaves a warning. No checkout: the lcov paths are already relative to the repo root.
+  codacy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # The token lives only in this step and the upload step. It is unset on PRs from
+      # forks and Dependabot, which skip the upload.
+      - name: Check for Codacy token
+        id: codacy
+        env:
+          CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}
+        run: |
+          if [ -n "$CODACY_PROJECT_TOKEN" ]; then echo "enabled=true"; else echo "enabled=false"; fi >> "$GITHUB_OUTPUT"
+
+      - name: Download coverage
+        if: steps.codacy.outputs.enabled == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+          path: packages
+
+      # Dependabot does not track this binary. To update it, change the version and the
+      # checksum together (the .SHA512SUM file on the reporter's GitHub release).
+      - name: Download Codacy reporter
+        id: reporter
+        if: steps.codacy.outputs.enabled == 'true'
+        env:
+          VERSION: 14.1.4
+          SHA512: ee76fd2bff8cea8c1e2230390c99532fcf04e5dfae750b1bfb58699539cbc2d8e319d27dce230a72addb1277302957e026a9de9f2666027609560b96fea7cca7
+        run: |
+          url="https://github.com/codacy/codacy-coverage-reporter/releases/download/$VERSION/codacy-coverage-reporter-linux"
+          if curl --proto '=https' -fsSL --retry 3 --max-time 60 -o codacy-reporter "$url" && echo "$SHA512  codacy-reporter" | sha512sum -c -; then
+            chmod +x codacy-reporter
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Codacy coverage::Reporter download or checksum failed, so coverage was not sent."
+          fi
+
+      # One joined report: given several files, the reporter still exits 0 if only some upload
+      - name: Upload coverage to Codacy
+        if: steps.reporter.outputs.ready == 'true'
+        env:
+          CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}
+        run: |
+          cat packages/*/coverage/lcov.info > lcov.info
+          timeout 180 ./codacy-reporter report -r lcov.info ||
+            echo "::warning title=Codacy coverage::Upload failed, so Codacy has no coverage for this commit."

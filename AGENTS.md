@@ -93,10 +93,12 @@ CS2D_ITEST_MAP=mirage,inferno node scripts/integration-bots.mjs
 ## CI and deploy
 
 - Set `SONAR_TOKEN` per step in the `sonar` job, only where a step needs it.
+- Set `CODACY_PROJECT_TOKEN` the same way in the `codacy` job.
 - A job-wide token would reach dependency code.
 - Keep `startCommand` in `render.yaml` as a direct `node` call.
 - `npm start` does not pass SIGTERM on, which skips the graceful shutdown in `server/src/shutdown.ts`.
 - Render deploys `main` once its GitHub checks pass.
+- Keep Codacy upload failures as warnings, so a Codacy outage cannot block a deploy.
 - The landing page (`site/`) has no npm dependencies. Its controls table comes from `## Controls` in `README.md`, so edit controls there. The site build fails without that table.
 
 ## Other agent files
