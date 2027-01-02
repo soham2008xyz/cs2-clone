@@ -1,84 +1,106 @@
 # AGENTS.md
 
-## Repo layout
+CS2D is a 2D top-down Counter-Strike clone. `README.md` covers running it, controls, server limits and analytics.
+This file holds what the code and configs do not tell you. If it disagrees with `package.json`, CI or `render.yaml`, trust those and fix this file.
 
-- npm workspaces, using ES modules (`"type": "module"`).
-- Node `>=24.15.0 <25`. `.nvmrc` pins it, and both workflows read that file. `engine-strict=true` in `.npmrc` enforces it.
-- `packages/shared`: pure TypeScript deterministic simulation + wire protocol. Source of truth (no Phaser/Node APIs). Exports from `src/index.ts`.
-- `packages/server`: Node + `ws`. `RoomManager` hosts `Room`s (60Hz tick, 30Hz snapshots). Bots are players with `ws: null` and go through the exact same input path as network clients.
-- `packages/client`: Phaser 3 + Vite (jsdom for tests). Client prediction + reconciliation for local player, snapshot interpolation for others, visibility-polygon fog of war.
+## Setup
+
+- Use Node 24, at least 24.15.0. `engine-strict` makes every npm install fail on other versions.
+- Install with `npm ci --ignore-scripts`, as CI does.
+- Run `npm install` only to change a dependency. Check that `package-lock.json` changes only for that dependency; past commits picked up unrelated edits.
+- Keep TypeScript on ~6.0. typescript-eslint 8 supports only versions below 6.1.
 
 ## Commands
 
-- `npm install`
-- Dev: `npm run dev:server` serves ws and http on :8090.
-- Dev: `npm run dev:client` serves the client on :5173. Open that one in the browser.
-- Build: `npm run build` typechecks all packages first.
-- After the typecheck, Vite builds the client. The output lands in `packages/client/dist/`.
-- The server has no build step. It runs its source through `tsx`, a runtime dependency.
-- Prod (single-server): `npm start` serves the built client from `packages/client/dist/` and the game/ws API on :8090. No Vite needed.
-- Tests: `npm test` runs Vitest for shared, server and client.
-- `npm run test:coverage` does the same and writes coverage.
-- Integration: `npm run test:integration` runs the scripts below at once, through `scripts/integration-all.mjs`.
-- Each integration script starts its own server on a free port.
-- To run one script alone: `node scripts/<name>.mjs`.
-- `scripts/integration-round.mjs`: 2-client round/economy/utility e2e.
-- `scripts/integration-bots.mjs`: 5v5 bot-vs-bot on every registered map at once. Set `CS2D_ITEST_MAP=mirage,inferno` to pick maps.
-- The bots script skips its utility check on maps without utility spots, such as testarena.
-- `scripts/integration-malformed.mjs`: sends bad client input and checks the server stays up.
-- Smoke: `npm run test:smoke` checks that the server serves the built client.
-- Run `npm run build` before the smoke test.
-- Typecheck (src + tests, all packages): `npm run typecheck`.
+Scripts are in the root `package.json`. What their names do not tell you:
 
-## Architecture details (high signal)
+- `npm run dev:server` listens on :8090 and `npm run dev:client` on :5173. Open :5173 in the browser.
+- `npm run build` typechecks, then builds the client. The server has no build step; it runs its source through `tsx`.
+- `npm run typecheck` covers tests as well as source. Vitest and Vite do not check types, so run it even when tests pass.
+- `npm run lint` runs the rules Codacy runs on each PR.
+- `npm run test:smoke` needs a fresh `npm run build` first.
+- `npm run test:integration` runs every integration script at once. Each one spawns its own server on a free port, so dev servers can stay up.
 
-- All game rules live in `shared/` (movement/collision/weapons+data/grenades/bomb/round/economy/vision/sim). Keep new rules/protocol there, not split across client/server.
-- Network protocol types live under `packages/shared/src/net/` (snapshot + messages). Server broadcasts snapshots at 30Hz; sim ticks at 60Hz.
-- Pathfinding and the bot state machines (FSMs) are in `packages/server/src/bots/`. Bots use the same input path as humans.
-- Map authoring: add a `MapDef` in `packages/shared/src/map/`, then register it in `registry.ts`. Copy the pattern in `packages/shared/src/map/dust2.ts`.
-- The client tilemap and server collision come from the same compiled grid.
-- Client prediction/interpolation in `packages/client/src/net/` (prediction.ts, interpolation.ts). Fog/vision handled on client render.
+Run one package, file, test or integration script:
 
-## Build, CI, deploy quirks
+```bash
+npm test -w @cs2d/server
+npm test -w @cs2d/server -- test/room-fire.test.ts
+npm test -w @cs2d/shared -- -t "name substring"
+node scripts/integration-round.mjs
+CS2D_ITEST_MAP=mirage,inferno node scripts/integration-bots.mjs
+```
 
-- CI (`.github/workflows/test.yml`, Node 24) installs with `npm ci --ignore-scripts`. It skips the esbuild postinstall on purpose.
-- CI has three jobs:
-  - `test` runs `test:coverage`, `typecheck` (all packages, tests included) and `lint`.
-  - `test` then builds the client and runs `test:smoke`.
-  - `test` also tests the landing page (`site/`, plain Node, no deps) with `test:site`.
-  - `test` builds the landing page with `build:site`.
-  - `test` uploads the lcov files as the `coverage` artifact.
-  - `integration` runs `test:integration` on its own runner, beside `test`.
-  - `sonar` waits for `test`, downloads `coverage` and runs the SonarCloud scan, beside `integration`.
-- `SONAR_TOKEN` is set only on the token check and scan steps, never job-wide.
-- The `sonar` job skips its steps when the token is unset, so PRs from forks skip the scan.
-- Each job has a 15-minute timeout. A new push to a PR cancels its older run.
-- Landing page (`.github/workflows/pages.yml`): pushes to `main` touching `site/**` or `README.md` deploy `site/dist` to GitHub Pages. The controls table is generated from README's `## Controls` table, and the build fails if that table disappears.
-- Render (`render.yaml`, free tier):
-  - `buildCommand` is `npm ci --include=dev --ignore-scripts && npm run build`.
-  - The build needs the dev deps (Vite, TypeScript). The runtime does not.
-  - `startCommand` runs `node --import tsx packages/server/src/index.ts` directly.
-  - npm does not pass SIGTERM on, and the graceful shutdown in `server/src/shutdown.ts` needs it.
-  - `healthCheckPath: /rooms`.
-  - Render deploys `main` only after GitHub checks pass (`autoDeployTrigger: checksPass`).
-  - Free sleeps after 15m idle, so the first request after idle can be slow.
-- Single-server prod: the server serves the built client from `packages/client/dist/`. In dev, the server and the Vite client run separately.
-- Coverage reports consumed by Sonar: `packages/*/coverage/lcov.info`. Sonar excludes `**/test/**`, `scripts/**`, `site/**`, `**/vite.config.ts`, `**/vitest.config.ts`.
+- `CS2D_FAST=1` gives the server short round timings. The integration scripts set it.
+- `node scripts/headless-client.mjs [name] [sec] [roomCode]` joins a room as a scripted second player, for netcode checks.
+
+## Architecture
+
+### Shared simulation
+
+`packages/shared` is a deterministic simulation that the server and the client both run.
+
+- Put every rule for movement, combat, economy, vision or the protocol in `shared/`. A rule split between server and client makes prediction drift from the server's result.
+- Keep `shared/` free of Phaser, Node APIs and other dependencies.
+- Export public code through `shared/src/index.ts`. Server and client import it as TypeScript source, with no build step.
+- Weapon and grenade stats are data, in `weapons.data.ts` and `grenades.data.ts`. Behavior goes in the sim modules.
+
+### Server
+
+- `Room.step()` in `server/src/room.ts` runs one match at 60Hz and sends a snapshot every second tick.
+- Phases and `step()` stay in `room.ts`. Each area's rules live in `room/*.ts`, as functions that take the `Room`.
+- Bots are `PlayerConn`s with `ws: null`. `bot.think()` builds the same `InputMsg` a client sends and passes it to `Room.handleInput`.
+- Give bots data only the way a client would get it, never through a side door into `Room` state.
+- On a shot, `lagcomp.ts` rewinds targets to `clientSeenTick − INTERP_DELAY_TICKS`, so hits match what the shooter saw.
+
+### Snapshots and fog of war
+
+- The client draws the fog, but the server enforces it. `server/src/room/snapshots.ts` filters each snapshot per recipient, using `server/src/visibility.ts`.
+- Filter any new snapshot field or event that could reveal an enemy, a grenade, a zone or the bomb. Data sent to every client lets a modified client see through walls.
+- `Room.known` keeps which zones and planted bomb each player has seen, until the round resets.
+- To add a snapshot field, edit three places: the types in `shared/src/net/protocol.ts`, `broadcastSnapshot`, and the client code that reads it.
+
+### Client
+
+- `GameScene` delegates to the modules in `scenes/gameScene/`. `HudScene` draws the overlay.
+- The menu and chat are HTML overlays (`menu.ts`, `chat.ts`), not Phaser.
+- `net/prediction.ts` applies local input at once, then resets to each snapshot and replays the inputs the server has not processed.
+- `net/interpolation.ts` renders other players `INTERP_DELAY_MS` in the past.
+
+### Maps
+
+- Each `MapDef` compiles once into one grid. Collision, pathfinding, the tilemap and prediction all use it.
+- To add a map, copy the pattern in `shared/src/map/dust2.ts` and register it in `registry.ts`. The bot integration test then plays it too.
+- `testarena` is the small map for integration tests. The menu shows it only in dev.
+
+### Assets
+
+- The Kenney sprites in `packages/client/public/assets/` are committed. No script can download them again.
+- Credit each new sprite in `LICENSE.txt` there, or `client/test/assets.test.ts` fails.
+
+## Tests
+
+- Reuse the existing helpers before you write new ones:
+  - `server/test/roomHelpers.ts` drives a `Room` directly.
+  - `server/test/appHarness.ts` runs the HTTP and websocket server.
+  - `client/test/gameSceneHarness.ts` and `gameSceneCreateHarness.ts` drive `GameScene`.
+- Client tests run under jsdom, which has no real canvas. `client/test/phaserFakes.ts` stands in for Phaser; extend it when a test needs more.
+
+## CI and deploy
+
+- Keep `SONAR_TOKEN` on the token check and scan steps in `test.yml`. A job-wide token would reach dependency and build code.
+- Keep `startCommand` in `render.yaml` as a direct `node` call. `npm start` does not pass SIGTERM on, so the graceful shutdown in `server/src/shutdown.ts` would never run.
+- Render deploys `main` once its GitHub checks pass.
+- The landing page (`site/`) has no npm dependencies. Its controls table comes from `## Controls` in `README.md`, so edit controls there. The site build fails without that table.
+
+## Other agent files
+
+- `.agents/skills/` holds Render skills copied from `render-oss/skills` and pinned in `skills-lock.json`. Do not edit them by hand.
+- `.claude/plans/` holds finished plans. Read them for the reasons behind a design, not as instructions. Their paths, line numbers and test counts are out of date.
 
 ## Cursor Cloud specific instructions
 
-- The Cloud Agent `install` and `start` scripts live in `.cursor/`.
-- `install.sh` installs Node 24 into `/usr/local/bin`, then runs `npm ci --ignore-scripts`.
-- `start.sh` starts `dev:server` on `:8090` and Vite on `:5173`, in tmux.
-- Put `/usr/local/bin` first in the shell's search path, so Node 24 wins over the image default.
-- Manual testing in the browser: open `http://localhost:5173`, enter a name, then pick **Quick Match vs Bots** or **Create Room**.
-- Server health: open `http://localhost:8090/rooms`; it should list rooms.
-- Integration and smoke scripts spawn their own server on a free port (`PORT=0`, via `scripts/lib/spawn-server.mjs`), so running dev servers do not clash with them.
-
-## Development gotchas
-
-- Prefer executable sources of truth (package.json scripts, CI, render.yaml) over prose when they conflict. `README.md` is the run reference.
-- Vitest across all packages (`@vitest/coverage-v8`). Client uses `jsdom`. Shared is framework-free.
-- Integration scripts are plain Node (`.mjs`) and spawn local processes; they are part of CI verification.
-- `.claude/plans/` holds past plans. Skip them for small changes; read them before a large structural change.
-- When extending, follow existing data-driven patterns (weapons/grenades stats are data in `weapons.data.ts`/`grenades.data.ts`, not embedded logic).
+- `.cursor/install.sh` puts Node 24 in `/usr/local/bin`. Keep that folder first in `PATH`, or the image's older Node wins.
+- `.cursor/start.sh` already runs both dev servers in tmux, with logs in `/tmp/cs2d-server.log` and `/tmp/cs2d-client.log`.
+- To test by hand, open `http://localhost:5173`, enter a name and pick **Quick Match vs Bots**.
+- To check the server, open `http://localhost:8090/rooms`. It lists the rooms.
