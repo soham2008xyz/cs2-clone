@@ -92,7 +92,7 @@ CS2D_ITEST_MAP=mirage,inferno node scripts/integration-bots.mjs
 
 ## CI and deploy
 
-- Keep `SONAR_TOKEN` on the token check and scan steps in `test.yml`.
+- Set `SONAR_TOKEN` per step in the `sonar` job, only where a step needs it.
 - A job-wide token would reach dependency code.
 - Keep `startCommand` in `render.yaml` as a direct `node` call.
 - `npm start` does not pass SIGTERM on, which skips the graceful shutdown in `server/src/shutdown.ts`.
