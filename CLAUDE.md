@@ -4,4 +4,5 @@
 
 ## Claude Code
 
-- In cloud sessions, `.claude/hooks/session-start.sh` switches to Node 24 and installs dependencies. If `node_modules` is missing, run that hook and read its error.
+- In cloud sessions, `.claude/hooks/session-start.sh` installs dependencies on Node 24.
+- If `node_modules` is missing, run that hook to see its error.

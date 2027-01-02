@@ -12,9 +12,9 @@ cd "$CLAUDE_PROJECT_DIR"
 # Use the image's copy of the major in .nvmrc, here and in the session's later commands.
 node_major="$(tr -d '[:space:]' < .nvmrc)"
 node_bin="/opt/node${node_major}/bin"
-if [ "$(node -p 'process.versions.node.split(".")[0]')" != "$node_major" ] && [ -x "$node_bin/node" ]; then
+if [[ "$(node -p 'process.versions.node.split(".")[0]')" != "$node_major" && -x "$node_bin/node" ]]; then
   export PATH="$node_bin:$PATH"
-  if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
     echo "export PATH=\"$node_bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
   fi
 fi

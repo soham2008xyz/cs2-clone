@@ -14,9 +14,12 @@ This file holds what the code and configs do not tell you. If it disagrees with 
 
 Scripts are in the root `package.json`. What their names do not tell you:
 
-- `npm run dev:server` listens on :8090 and `npm run dev:client` on :5173. Open :5173 in the browser.
-- `npm run build` typechecks, then builds the client. The server has no build step; it runs its source through `tsx`.
-- `npm run typecheck` covers tests as well as source. Vitest and Vite do not check types, so run it even when tests pass.
+- `npm run dev:server` listens on :8090.
+- `npm run dev:client` listens on :5173. Open this one in the browser.
+- `npm run build` typechecks, then builds the client.
+- The server has no build step. `tsx` runs its source.
+- `npm run typecheck` covers tests as well as source.
+- Passing tests do not prove the types are right, because Vitest skips type checks.
 - `npm run lint` runs the rules Codacy runs on each PR.
 - `npm run test:smoke` needs a fresh `npm run build` first.
 - `npm run test:integration` runs every integration script at once. Each one spawns its own server on a free port, so dev servers can stay up.
@@ -50,7 +53,7 @@ CS2D_ITEST_MAP=mirage,inferno node scripts/integration-bots.mjs
 - `Room.step()` in `server/src/room.ts` runs one match at 60Hz and sends a snapshot every second tick.
 - Phases and `step()` stay in `room.ts`. Each area's rules live in `room/*.ts`, as functions that take the `Room`.
 - Bots are `PlayerConn`s with `ws: null`. `bot.think()` builds the same `InputMsg` a client sends and passes it to `Room.handleInput`.
-- Give bots data only the way a client would get it, never through a side door into `Room` state.
+- If a bot needs more data, expose it the way a client would get it. Bots get no side door into `Room` state.
 - On a shot, `lagcomp.ts` rewinds targets to `clientSeenTick − INTERP_DELAY_TICKS`, so hits match what the shooter saw.
 
 ### Snapshots and fog of war
@@ -84,12 +87,15 @@ CS2D_ITEST_MAP=mirage,inferno node scripts/integration-bots.mjs
   - `server/test/roomHelpers.ts` drives a `Room` directly.
   - `server/test/appHarness.ts` runs the HTTP and websocket server.
   - `client/test/gameSceneHarness.ts` and `gameSceneCreateHarness.ts` drive `GameScene`.
-- Client tests run under jsdom, which has no real canvas. `client/test/phaserFakes.ts` stands in for Phaser; extend it when a test needs more.
+- Client tests run under jsdom, which has no real canvas.
+- `client/test/phaserFakes.ts` stands in for Phaser. Extend it when a test needs more.
 
 ## CI and deploy
 
-- Keep `SONAR_TOKEN` on the token check and scan steps in `test.yml`. A job-wide token would reach dependency and build code.
-- Keep `startCommand` in `render.yaml` as a direct `node` call. `npm start` does not pass SIGTERM on, so the graceful shutdown in `server/src/shutdown.ts` would never run.
+- Keep `SONAR_TOKEN` on the token check and scan steps in `test.yml`.
+- A job-wide token would reach dependency code.
+- Keep `startCommand` in `render.yaml` as a direct `node` call.
+- `npm start` does not pass SIGTERM on, which skips the graceful shutdown in `server/src/shutdown.ts`.
 - Render deploys `main` once its GitHub checks pass.
 - The landing page (`site/`) has no npm dependencies. Its controls table comes from `## Controls` in `README.md`, so edit controls there. The site build fails without that table.
 
@@ -101,6 +107,7 @@ CS2D_ITEST_MAP=mirage,inferno node scripts/integration-bots.mjs
 ## Cursor Cloud specific instructions
 
 - `.cursor/install.sh` puts Node 24 in `/usr/local/bin`. Keep that folder first in `PATH`, or the image's older Node wins.
-- `.cursor/start.sh` already runs both dev servers in tmux, with logs in `/tmp/cs2d-server.log` and `/tmp/cs2d-client.log`.
+- `.cursor/start.sh` already runs both dev servers in tmux.
+- Their logs are `/tmp/cs2d-server.log` and `/tmp/cs2d-client.log`.
 - To test by hand, open `http://localhost:5173`, enter a name and pick **Quick Match vs Bots**.
 - To check the server, open `http://localhost:8090/rooms`. It lists the rooms.
