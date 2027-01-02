@@ -9,5 +9,5 @@
 
 ## Boundaries
 
-- Never put project rules in this file. Put them in `AGENTS.md`, so every agent reads them.
+- Don't put project rules in this file. Put them in `AGENTS.md`, so every agent reads them.
 - Keep only what applies to Claude Code alone here.
